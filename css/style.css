@@ -1,0 +1,529 @@
+/* =============================================================
+   style.css — Particle Morphing Lab Page
+   lp-css-rules 準拠（型はスキル固定、値は本案件のデザインから）
+   ============================================================= */
+
+/* -------------------------------------------------------------
+   型2: フルードタイポ基準幅
+   ------------------------------------------------------------- */
+:root {
+  --min-viewport-width: 375;
+  --max-viewport-width: 1280;
+
+  --min-fluid-ratio: calc(1 / var(--min-viewport-width) * 100dvi);
+  --max-fluid-ratio: calc(1 / var(--max-viewport-width) * 100dvi);
+}
+
+/* -------------------------------------------------------------
+   型1: 色トークン（用途名） — Dark（既定）
+   ------------------------------------------------------------- */
+:root {
+  --color-bg:          #0a0a0a;
+  --color-surface:     #111;
+  --color-text:        #e0e0e0;
+  --color-text-sub:    #999;
+  --color-text-dim:    #666;
+  --color-text-faint:  #444;
+  --color-text-ghost:  #333;
+  --color-text-strong: #fff;
+  --color-accent:      #00ff88;
+  --color-accent-dim:  #00cc6a;
+  --color-border:      #1a1a1a;
+  --color-border-dim:  #222;
+  --color-border-deep: #151515;
+  --color-grid-line:   rgba(255,255,255,.03);
+  --color-selection-bg:  #fff;
+  --color-selection-text: #000;
+  --color-canvas-bg:   #0a0a0a;
+  --color-particle:    #00ff88;
+}
+
+/* -------------------------------------------------------------
+   型1: 色トークン — Light
+   ------------------------------------------------------------- */
+[data-theme="light"] {
+  --color-bg:          #f4f4f0;
+  --color-surface:     #eaeae5;
+  --color-text:        #2a2a2a;
+  --color-text-sub:    #555;
+  --color-text-dim:    #888;
+  --color-text-faint:  #bbb;
+  --color-text-ghost:  #ccc;
+  --color-text-strong: #111;
+  --color-accent:      #00995c;
+  --color-accent-dim:  #007a4a;
+  --color-border:      #d8d8d0;
+  --color-border-dim:  #c5c5bd;
+  --color-border-deep: #e0e0d8;
+  --color-grid-line:   rgba(0,0,0,.04);
+  --color-selection-bg:  #111;
+  --color-selection-text: #fff;
+  --color-canvas-bg:   #f4f4f0;
+  --color-particle:    #101720;
+}
+
+/* -------------------------------------------------------------
+   型1: フォント
+   ------------------------------------------------------------- */
+:root {
+  --font-family-base:
+    "Noto Sans JP", system-ui, -apple-system, "Hiragino Kaku Gothic ProN",
+    "Hiragino Sans", Meiryo, sans-serif;
+  --font-family-mono: "Space Mono", monospace;
+
+  --fw-light:   300;
+  --fw-regular: 400;
+  --fw-bold:    700;
+}
+
+/* -------------------------------------------------------------
+   型2: フォントサイズ段階トークン
+   ------------------------------------------------------------- */
+:root {
+  --fs-3xs: min(10px, calc(10 * var(--max-fluid-ratio)));
+  --fs-2xs: min(11px, calc(11 * var(--max-fluid-ratio)));
+  --fs-xs:  min(12px, calc(12 * var(--max-fluid-ratio)));
+  --fs-sm:  min(13px, calc(13 * var(--max-fluid-ratio)));
+  --fs-base:min(15px, calc(15 * var(--max-fluid-ratio)));
+  --fs-lg:  min(36px, calc(36 * var(--max-fluid-ratio)));
+  --fs-xl:  min(48px, calc(48 * var(--max-fluid-ratio)));
+}
+@media (max-width: 768px) {
+  :root {
+    --fs-3xs: calc(9 * var(--min-fluid-ratio));
+    --fs-2xs: calc(10 * var(--min-fluid-ratio));
+    --fs-xs:  calc(11 * var(--min-fluid-ratio));
+    --fs-sm:  calc(12 * var(--min-fluid-ratio));
+    --fs-base:calc(14 * var(--min-fluid-ratio));
+    --fs-lg:  calc(28 * var(--min-fluid-ratio));
+    --fs-xl:  calc(32 * var(--min-fluid-ratio));
+  }
+}
+
+/* =============================================================
+   案件共通の挙動（型5）
+   ============================================================= */
+
+/* 日本語組版の既定（kiso.css 由来） */
+:where(:root) {
+  text-spacing-trim: trim-start;
+  text-autospace: normal;
+  line-break: strict;
+}
+:where(pre, code, input, textarea, [contenteditable], time) {
+  text-autospace: no-autospace;
+}
+
+/* レイアウトシフト防止 */
+:where(:root) {
+  scrollbar-gutter: stable;
+}
+
+/* リセット */
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:where(body) {
+  font-family: var(--font-family-base);
+  font-size: var(--fs-base);
+  color: var(--color-text);
+  background-color: var(--color-bg);
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+:where(p) { text-wrap: pretty; }
+
+html {
+  scroll-behavior: smooth;
+  color-scheme: dark;
+}
+[data-theme="light"] { color-scheme: light; }
+
+::selection {
+  background: var(--color-selection-bg);
+  color: var(--color-selection-text);
+}
+
+/* マーカー消し（VoiceOver 読み上げ事故防止） */
+:where(ul, ol, menu) { list-style-type: ""; }
+:where(summary) { list-style-type: ""; }
+:where(summary)::-webkit-details-marker { display: none; }
+
+/* forced-colors 対策 */
+:where(button, input, select, textarea) {
+  border-color: transparent;
+}
+
+/* 視覚的に隠す */
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0; border: 0;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* PC/SP 出し分け */
+.sp { display: none; }
+@media (max-width: 768px) {
+  .pc { display: none; }
+  .sp { display: revert; }
+  img.sp { width: 100%; height: auto; }
+}
+
+/* =============================================================
+   Animations
+   ============================================================= */
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes pulse {
+  0%, 100% { opacity: .4; }
+  50%      { opacity: 1; }
+}
+
+/* =============================================================
+   型6: 見出しブロック（hgroup.heading）
+   ============================================================= */
+.heading_label {
+  font-family: var(--font-family-mono);
+  font-size: var(--fs-2xs);
+  letter-spacing: .2em;
+  color: var(--color-accent);
+  text-transform: uppercase;
+  margin-bottom: 16px;
+}
+.heading_title {
+  font-family: var(--font-family-base);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-lg);
+  line-height: 1.4;
+  color: var(--color-text-strong);
+}
+
+/* =============================================================
+   Header
+   ============================================================= */
+.header {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 32px;
+  pointer-events: none;
+}
+.header_brand,
+.header_theme-toggle { pointer-events: auto; }
+
+.header_brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.header_dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  animation: pulse 2s ease-in-out infinite;
+}
+.header_label {
+  font-family: var(--font-family-mono);
+  font-size: var(--fs-sm);
+  letter-spacing: .1em;
+  color: var(--color-text-dim);
+  text-transform: uppercase;
+}
+
+/* ── Theme toggle button ── */
+.header_theme-toggle {
+  font-family: var(--font-family-mono);
+  font-size: var(--fs-xs);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--color-text-dim);
+  background: none;
+  border: 1px solid var(--color-border-dim);
+  padding: 6px 14px;
+  cursor: pointer;
+  transition: border-color .3s, color .3s;
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.header_theme-toggle:hover,
+.header_theme-toggle:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-text-strong);
+}
+.header_theme-icon {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.header_back {
+  font-family: var(--font-family-mono);
+  font-size: var(--fs-2xs);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--color-text-dim);
+  text-decoration: none;
+  border: 1px solid var(--color-border-dim);
+  padding: 4px 10px;
+  transition: border-color .3s, color .3s;
+  pointer-events: auto;
+}
+.header_back:hover,
+.header_back:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-text-strong);
+}
+
+/* =============================================================
+   Hero
+   ============================================================= */
+.hero {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+.hero_canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.hero_grid-overlay {
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(var(--color-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-grid-line) 1px, transparent 1px);
+  background-size: 60px 60px;
+  pointer-events: none;
+}
+
+.hero_title {
+  position: absolute;
+  bottom: 56px;
+  left: 40px;
+  animation: fadeInUp 1s ease-out .3s both;
+}
+.hero_title h1 {
+  font-family: var(--font-family-base);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-xl);
+  line-height: 1.2;
+  color: var(--color-text-strong);
+  letter-spacing: -.02em;
+}
+.hero_title p {
+  font-family: var(--font-family-mono);
+  font-size: var(--fs-sm);
+  color: var(--color-text-faint);
+  margin-top: 8px;
+  letter-spacing: .15em;
+  text-transform: uppercase;
+}
+
+.hero_scroll {
+  width: fit-content;
+  position: absolute;
+  inset: auto 0 0 0;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  animation: fadeInUp 1s ease-out .6s both;
+  background-color: var(--color-text-strong);
+  padding: 8px 16px;
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+}
+.hero_scroll span {
+  font-family: var(--font-family-mono);
+  font-size: var(--fs-3xs);
+  letter-spacing: .2em;
+  color: var(--color-text-faint);
+  text-transform: uppercase;
+}
+.hero_scroll-arrow {
+  width: 12px;
+  height: 8px;
+  color: var(--color-text-faint);
+}
+
+/* ── Experiment selector ── */
+.hero_experiments {
+  position: absolute;
+  bottom: 48px;
+  right: 40px;
+  display: flex;
+  gap: 8px;
+  animation: fadeInUp 1s ease-out .5s both;
+}
+.hero_exp-btn {
+  font-family: var(--font-family-mono);
+  font-size: var(--fs-2xs);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--color-text-dim);
+  background: none;
+  border: 1px solid var(--color-border-dim);
+  padding: 6px 14px;
+  cursor: pointer;
+  transition: border-color .3s, color .3s;
+  border-radius: 0;
+}
+.hero_exp-btn:hover,
+.hero_exp-btn:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-text-strong);
+}
+.hero_exp-btn[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+/* =============================================================
+   About
+   ============================================================= */
+.about {
+  min-height: 100vh;
+  padding: 120px 40px 80px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 64px;
+  position: relative;
+  z-index: 2;
+  background: var(--color-bg);
+  transition: background-color .4s;
+  border-top: 1px solid var(--color-border-dim);
+}
+
+.about .heading {
+  border-bottom: 1px solid var(--color-border-dim);
+  padding-bottom: 48px;
+}
+
+.about_grid {
+  max-width: 800px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 48px;
+}
+.about_grid p {
+  font-family: var(--font-family-base);
+  font-weight: var(--fw-light);
+  font-size: var(--fs-base);
+  line-height: 2;
+  color: var(--color-text-sub);
+}
+
+.about_stack-label {
+  font-family: var(--font-family-mono);
+  font-size: var(--fs-2xs);
+  letter-spacing: .2em;
+  color: var(--color-text-dim);
+  text-transform: uppercase;
+  margin-bottom: 24px;
+}
+.about_tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.about_tag {
+  font-family: var(--font-family-mono);
+  font-size: var(--fs-xs);
+  color: var(--color-text-dim);
+  padding: 8px 16px;
+  border: 1px solid var(--color-border-dim);
+  transition: border-color .3s, color .3s;
+}
+.about_tag:hover {
+  border-color: var(--color-accent);
+  color: var(--color-text-strong);
+}
+
+.about_back {
+  padding-top: 40px;
+  border-top: 1px solid var(--color-border);
+}
+.about_back a {
+  font-family: var(--font-family-mono);
+  font-size: var(--fs-2xs);
+  letter-spacing: .15em;
+  color: var(--color-text-faint);
+  text-decoration: none;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: color .3s;
+}
+.about_back a:hover,
+.about_back a:focus-visible { color: var(--color-text-strong); }
+.about_back .arrow {
+  display: inline-block;
+  transform: rotate(-90deg);
+  font-size: 14px;
+}
+
+/* =============================================================
+   Footer
+   ============================================================= */
+.footer {
+  padding: 32px 40px;
+  border-top: 1px solid var(--color-border-deep);
+  background: var(--color-bg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  z-index: 2;
+  transition: background-color .4s;
+}
+.footer span {
+  font-family: var(--font-family-mono);
+  font-size: var(--fs-2xs);
+  color: var(--color-text-ghost);
+  letter-spacing: .1em;
+}
+
+/* =============================================================
+   Mobile（BP: 768px）
+   ============================================================= */
+@media (max-width: 768px) {
+  .hero_title   { left: 24px; bottom: 48px; }
+  .hero_scroll  { bottom: 20px; }
+  .hero_experiments { display: none; }
+
+  .about { padding: 80px 24px 60px; gap: 48px; }
+  .about_grid { grid-template-columns: 1fr; gap: 24px; }
+
+  .header { padding: 16px 20px; }
+  .footer { padding: 24px 20px; }
+}
+
+/* =============================================================
+   Reduced Motion
+   ============================================================= */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

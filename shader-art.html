@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shader Art — Creative Playground</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+JP:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- FIXED HEADER -->
+<header id="top" class="header">
+  <div class="header_brand">
+    <div class="header_dot"></div>
+    <span class="header_label">Lab / Experiment</span>
+    <a href="index.html" class="header_back">Index</a>
+  </div>
+
+
+  <button id="theme-toggle" class="header_theme-toggle" type="button" aria-label="ライトモードに切り替え">
+    <svg class="header_theme-icon js-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true">
+      <circle cx="12" cy="12" r="5"/>
+      <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+    </svg>
+    <svg class="header_theme-icon js-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+    </svg>
+    <span class="js-theme-label">Light</span>
+  </button>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+  <canvas id="hero-canvas" class="hero_canvas"></canvas>
+  <div class="hero_grid-overlay"></div>
+
+  <div class="hero_title">
+    <h1>Shader Art</h1>
+    <p>Realtime GLSL Fragment Shader</p>
+  </div>
+
+  <a href="#about" class="hero_scroll">
+    <span>Scroll</span>
+    <svg class="hero_scroll-arrow" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M1 1l5 5 5-5"/>
+    </svg>
+  </a>
+
+  <div class="hero_experiments">
+    <button class="hero_exp-btn" aria-pressed="true"  data-exp="noise">Noise</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="raymarch">Raymarch</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="voronoi">Voronoi</button>
+  </div>
+</section>
+
+<!-- ABOUT -->
+<section id="about" class="about">
+  <hgroup class="heading">
+    <p class="heading_label">01 — About</p>
+    <h2 class="heading_title">GLSL Fragment Shader</h2>
+  </hgroup>
+
+  <div class="about_grid">
+    <div>
+      <p>画面上のすべてのピクセルの色をGPU上で並列計算するfragment shaderの実験です。頂点シェーダーはフルスクリーン四角形を貼るだけで、描画ロジックはすべてGLSL内で完結しています。UV座標・時間・マウス位置をもとに、各ピクセルが独立して最終色を決定します。</p>
+    </div>
+    <div>
+      <p>Noiseモードはfractional Brownian Motionで流体的なパターンを生成、Raymarchモードは符号付き距離関数(SDF)でシーンを定義しレイマーチングで描画、VoronoiモードはN点ボロノイ分割によるセルパターンを動的に生成しています。</p>
+    </div>
+  </div>
+
+  <div>
+    <p class="about_stack-label">Tech Stack</p>
+    <div class="about_tags">
+      <span class="about_tag">Three.js</span>
+      <span class="about_tag">GLSL</span>
+      <span class="about_tag">Fragment Shader</span>
+      <span class="about_tag">WebGL</span>
+      <span class="about_tag">SDF</span>
+    </div>
+  </div>
+
+  <div class="about_back">
+    <a href="#">
+      <span class="arrow">→</span>
+      Back to Top
+    </a>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <span>© 2026</span>
+  <span>Experimental Lab</span>
+</footer>
+
+<!-- Theme toggle -->
+<script src="js/theme-toggle.js"></script>
+
+<!-- Three.js -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ── Shared vertex shader (passthrough) ──
+const vertexShader = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position, 1.0);
+  }
+`;
+
+// ══════════════════════════════════════════════
+//  NOISE SHADER — fBM flow
+// ══════════════════════════════════════════════
+const noiseFragment = `
+  precision highp float;
+  varying vec2 vUv;
+  uniform float uTime;
+  uniform vec2  uMouse;
+  uniform vec2  uResolution;
+  uniform float uTheme;
+
+  // Simplex-like hash
+  vec2 hash(vec2 p) {
+    p = vec2(dot(p, vec2(127.1, 311.7)),
+             dot(p, vec2(269.5, 183.3)));
+    return -1.0 + 2.0 * fract(sin(p) * 43758.5453123);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+
+    return mix(mix(dot(hash(i),              f),
+                   dot(hash(i + vec2(1.,0.)), f - vec2(1.,0.)), u.x),
+               mix(dot(hash(i + vec2(0.,1.)), f - vec2(0.,1.)),
+                   dot(hash(i + vec2(1.,1.)), f - vec2(1.,1.)), u.x), u.y);
+  }
+
+  float fbm(vec2 p) {
+    float value = 0.0;
+    float amp = 0.5;
+    for (int i = 0; i < 6; i++) {
+      value += amp * noise(p);
+      p *= 2.0;
+      amp *= 0.5;
+    }
+    return value;
+  }
+
+  void main() {
+    vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min(uResolution.x, uResolution.y);
+
+    // Mouse influence: shift flow center
+    vec2 mouse = uMouse * 0.5;
+    float t = uTime * 0.3;
+
+    // Domain warping
+    float f1 = fbm(uv * 3.0 + vec2(t, t * 0.7) + mouse);
+    float f2 = fbm(uv * 3.0 + vec2(f1) * 1.5 + vec2(t * 0.5, -t * 0.3));
+    float f3 = fbm(uv * 3.0 + vec2(f2) * 1.2 + vec2(-t * 0.4, t * 0.6));
+
+    // Dark mode: warm emissive tones
+    vec3 darkCol = vec3(0.0);
+    darkCol = mix(darkCol, vec3(0.0, 1.0, 0.53), smoothstep(-0.2, 0.6, f2));   // accent green
+    darkCol = mix(darkCol, vec3(0.05, 0.6, 0.35), smoothstep(0.1, 0.8, f3));
+    darkCol = mix(darkCol, vec3(0.0, 0.3, 0.2), smoothstep(0.3, 1.0, f1));
+    darkCol *= 0.7 + 0.3 * f3;
+
+    // Light mode: ink / sumi-e tones
+    vec3 lightCol = vec3(0.96, 0.96, 0.94);
+    float ink = smoothstep(0.0, 0.6, f2) * 0.7 + smoothstep(0.2, 0.9, f3) * 0.3;
+    lightCol = mix(lightCol, vec3(0.06, 0.09, 0.12), ink * 0.85);
+    lightCol = mix(lightCol, vec3(0.0, 0.4, 0.28), ink * 0.15);
+
+    vec3 col = mix(darkCol, lightCol, uTheme);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// ══════════════════════════════════════════════
+//  RAYMARCH SHADER — SDF shapes
+// ══════════════════════════════════════════════
+const raymarchFragment = `
+  precision highp float;
+  varying vec2 vUv;
+  uniform float uTime;
+  uniform vec2  uMouse;
+  uniform vec2  uResolution;
+  uniform float uTheme;
+
+  float sdSphere(vec3 p, float r) { return length(p) - r; }
+  float sdTorus(vec3 p, vec2 t) { vec2 q = vec2(length(p.xz) - t.x, p.y); return length(q) - t.y; }
+  float sdBox(vec3 p, vec3 b) { vec3 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, max(d.y, d.z)), 0.0); }
+
+  float opSmoothUnion(float d1, float d2, float k) {
+    float h = clamp(0.5 + 0.5*(d2-d1)/k, 0.0, 1.0);
+    return mix(d2, d1, h) - k*h*(1.0-h);
+  }
+
+  float scene(vec3 p) {
+    float t = uTime * 0.5;
+
+    // Morphing between shapes
+    vec3 p1 = p;
+    p1.xz *= mat2(cos(t*0.3), sin(t*0.3), -sin(t*0.3), cos(t*0.3));
+    p1.yz *= mat2(cos(t*0.2), sin(t*0.2), -sin(t*0.2), cos(t*0.2));
+
+    float sphere = sdSphere(p1, 0.8);
+    float torus  = sdTorus(p1, vec2(0.7, 0.25));
+    float box    = sdBox(p1, vec3(0.55));
+
+    // Blend shapes over time
+    float blend = sin(t * 0.4) * 0.5 + 0.5;
+    float d = opSmoothUnion(sphere, torus, 0.3 + 0.2 * blend);
+    d = opSmoothUnion(d, box, 0.4 + 0.3 * sin(t * 0.3));
+
+    return d;
+  }
+
+  vec3 calcNormal(vec3 p) {
+    vec2 e = vec2(0.001, 0.0);
+    return normalize(vec3(
+      scene(p + e.xyy) - scene(p - e.xyy),
+      scene(p + e.yxy) - scene(p - e.yxy),
+      scene(p + e.yyx) - scene(p - e.yyx)
+    ));
+  }
+
+  void main() {
+    vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min(uResolution.x, uResolution.y);
+
+    // Camera
+    vec3 ro = vec3(0.0, 0.0, 3.0);
+    vec3 rd = normalize(vec3(uv, -1.5));
+
+    // Mouse-controlled light
+    vec3 lightDir = normalize(vec3(uMouse.x * 2.0, uMouse.y * 2.0 + 1.0, 1.5));
+
+    // Raymarching
+    float t = 0.0;
+    float d;
+    for (int i = 0; i < 80; i++) {
+      vec3 p = ro + rd * t;
+      d = scene(p);
+      if (d < 0.001 || t > 20.0) break;
+      t += d;
+    }
+
+    vec3 bgDark  = vec3(0.039, 0.039, 0.039);
+    vec3 bgLight = vec3(0.957, 0.957, 0.941);
+    vec3 bg = mix(bgDark, bgLight, uTheme);
+
+    if (d < 0.001) {
+      vec3 p = ro + rd * t;
+      vec3 n = calcNormal(p);
+
+      float diff = max(dot(n, lightDir), 0.0);
+      float spec = pow(max(dot(reflect(-lightDir, n), -rd), 0.0), 32.0);
+      float ao = 1.0 - smoothstep(0.0, 3.0, t) * 0.3;
+      float fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
+
+      // Dark: green emissive
+      vec3 darkCol = vec3(0.0, 0.15, 0.08);
+      darkCol += vec3(0.0, 1.0, 0.53) * diff * 0.5;
+      darkCol += vec3(0.4, 1.0, 0.7) * spec * 0.6;
+      darkCol += vec3(0.0, 0.5, 0.3) * fresnel * 0.3;
+      darkCol *= ao;
+
+      // Light: dark sculptural
+      vec3 lightCol = vec3(0.85, 0.85, 0.83) * diff;
+      lightCol += vec3(0.3) * spec * 0.4;
+      lightCol += vec3(0.5, 0.5, 0.48) * fresnel * 0.2;
+      lightCol *= ao;
+      lightCol = mix(vec3(0.06, 0.09, 0.12), lightCol, 0.3 + diff * 0.7);
+
+      vec3 col = mix(darkCol, lightCol, uTheme);
+      col = mix(col, bg, smoothstep(6.0, 12.0, t));
+
+      gl_FragColor = vec4(col, 1.0);
+    } else {
+      gl_FragColor = vec4(bg, 1.0);
+    }
+  }
+`;
+
+// ══════════════════════════════════════════════
+//  VORONOI SHADER — cell patterns
+// ══════════════════════════════════════════════
+const voronoiFragment = `
+  precision highp float;
+  varying vec2 vUv;
+  uniform float uTime;
+  uniform vec2  uMouse;
+  uniform vec2  uResolution;
+  uniform float uTheme;
+
+  vec2 hash2(vec2 p) {
+    p = vec2(dot(p, vec2(127.1, 311.7)),
+             dot(p, vec2(269.5, 183.3)));
+    return fract(sin(p) * 43758.5453);
+  }
+
+  void main() {
+    vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min(uResolution.x, uResolution.y);
+
+    // Mouse Y controls cell density (4 to 10)
+    float density = mix(4.0, 10.0, uMouse.y * 0.5 + 0.5);
+    vec2 p = uv * density;
+
+    // Voronoi
+    vec2 ip = floor(p);
+    vec2 fp = fract(p);
+
+    float minDist  = 1.0;
+    float minDist2 = 1.0;
+    vec2  minPoint = vec2(0.0);
+
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        vec2 neighbor = vec2(float(x), float(y));
+        vec2 point = hash2(ip + neighbor);
+        point = 0.5 + 0.5 * sin(uTime * 0.6 + 6.2831 * point);
+        vec2 diff = neighbor + point - fp;
+        float d = length(diff);
+
+        if (d < minDist) {
+          minDist2 = minDist;
+          minDist = d;
+          minPoint = point;
+        } else if (d < minDist2) {
+          minDist2 = d;
+        }
+      }
+    }
+
+    float edge = minDist2 - minDist;
+    float edgeLine = 1.0 - smoothstep(0.0, 0.05, edge);
+
+    // Mouse X controls hue shift
+    float hueShift = uMouse.x * 0.5 + 0.5;
+
+    // Cell color based on cell point hash
+    float cellHue = fract(minPoint.x * 3.17 + minPoint.y * 1.73 + hueShift);
+    float cellVal = 0.3 + 0.4 * minPoint.y;
+
+    // HSV-ish to RGB (simplified)
+    vec3 cellRgb = 0.5 + 0.5 * cos(6.2831 * (cellHue + vec3(0.0, 0.33, 0.67)));
+
+    // Dark mode
+    vec3 darkCol = cellRgb * cellVal * 0.6;
+    darkCol += vec3(0.0, 1.0, 0.53) * edgeLine * 0.8;
+    darkCol = mix(darkCol, vec3(0.0, 0.6, 0.35) * edgeLine, 0.3);
+
+    // Light mode
+    vec3 lightBase = vec3(0.96, 0.96, 0.94);
+    vec3 lightCell = mix(lightBase, lightBase * 0.88, cellVal * 0.5);
+    vec3 lightCol = mix(lightCell, vec3(0.06, 0.09, 0.12), edgeLine * 0.9);
+
+    vec3 col = mix(darkCol, lightCol, uTheme);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// ── Shader map ──
+const SHADERS = {
+  noise:    noiseFragment,
+  raymarch: raymarchFragment,
+  voronoi:  voronoiFragment,
+};
+
+// ── Theme ──
+function getTheme() {
+  return document.documentElement.getAttribute('data-theme') || 'dark';
+}
+function themeValue() {
+  return getTheme() === 'light' ? 1.0 : 0.0;
+}
+function clearColorHex() {
+  return getTheme() === 'light' ? 0xf4f4f0 : 0x0a0a0a;
+}
+
+// ── Renderer ──
+const canvas = document.getElementById('hero-canvas');
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: false,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(clearColorHex(), 1);
+
+// ── Scene ──
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+// ── Fullscreen quad ──
+const geometry = new THREE.PlaneGeometry(2, 2);
+
+const uniforms = {
+  uTime:       { value: 0 },
+  uMouse:      { value: new THREE.Vector2(0, 0) },
+  uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+  uTheme:      { value: themeValue() },
+};
+
+let currentExp = 'noise';
+
+const material = new THREE.ShaderMaterial({
+  vertexShader,
+  fragmentShader: SHADERS.noise,
+  uniforms,
+});
+
+const quad = new THREE.Mesh(geometry, material);
+scene.add(quad);
+
+// ── Shader switcher ──
+function switchShader(name) {
+  if (!SHADERS[name] || name === currentExp) return;
+  currentExp = name;
+  material.fragmentShader = SHADERS[name];
+  material.needsUpdate = true;
+}
+
+const expBtns = document.querySelectorAll('.hero_exp-btn');
+expBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    expBtns.forEach(b => b.setAttribute('aria-pressed', 'false'));
+    btn.setAttribute('aria-pressed', 'true');
+    switchShader(btn.dataset.exp);
+  });
+});
+
+// ── Mouse ──
+const mouse = new THREE.Vector2(0, 0);
+const target = new THREE.Vector2(0, 0);
+
+window.addEventListener('pointermove', (e) => {
+  target.x = (e.clientX / window.innerWidth) * 2 - 1;
+  target.y = -(e.clientY / window.innerHeight) * 2 + 1;
+});
+
+// ── Resize ──
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  uniforms.uResolution.value.set(window.innerWidth, window.innerHeight);
+});
+
+// ── Theme change ──
+window.addEventListener('themechange', (e) => {
+  uniforms.uTheme.value = e.detail.theme === 'light' ? 1.0 : 0.0;
+  renderer.setClearColor(e.detail.theme === 'light' ? 0xf4f4f0 : 0x0a0a0a, 1);
+});
+
+// ── Animate ──
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  mouse.x += (target.x - mouse.x) * 0.05;
+  mouse.y += (target.y - mouse.y) * 0.05;
+
+  uniforms.uTime.value = clock.getElapsedTime();
+  uniforms.uMouse.value.set(mouse.x, mouse.y);
+
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>

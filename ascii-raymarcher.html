@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASCII Raymarcher — Creative Playground</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+JP:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- FIXED HEADER -->
+<header id="top" class="header">
+  <div class="header_brand">
+    <div class="header_dot"></div>
+    <span class="header_label">Lab / Experiment</span>
+    <a href="index.html" class="header_back">Index</a>
+  </div>
+  <button id="theme-toggle" class="header_theme-toggle" type="button" aria-label="ライトモードに切り替え">
+    <svg class="header_theme-icon js-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true">
+      <circle cx="12" cy="12" r="5"/>
+      <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+    </svg>
+    <svg class="header_theme-icon js-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+    </svg>
+    <span class="js-theme-label">Light</span>
+  </button>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+  <canvas id="hero-canvas" class="hero_canvas"></canvas>
+  <div class="hero_grid-overlay"></div>
+  <div class="hero_title">
+    <h1>ASCII Raymarcher</h1>
+    <p>Directional Glyph SDF Rendering</p>
+  </div>
+  <a href="#about" class="hero_scroll">
+    <span>Scroll</span>
+    <svg class="hero_scroll-arrow" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l5 5 5-5"/></svg>
+  </a>
+  <div class="hero_experiments">
+    <button class="hero_exp-btn" aria-pressed="true"  data-exp="knot">Knot</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="gyroid">Gyroid</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="blob">Blob</button>
+  </div>
+</section>
+
+<!-- ABOUT -->
+<section id="about" class="about">
+  <hgroup class="heading">
+    <p class="heading_label">01 — About</p>
+    <h2 class="heading_title">Direction-aware ASCII Rendering</h2>
+  </hgroup>
+  <div class="about_grid">
+    <div>
+      <p>レイマーチングでSDF形状を描画した結果にSobelフィルタをかけ、輪郭の勾配角度に応じて方向つきグリフ（| / — \）を割り当てるASCIIレンダラーの実験です。面の内側は輝度→濃度ランプ（ .:-=+*#%@）で埋め、文字が本当に線を引いて輪郭を描きます。</p>
+    </div>
+    <div>
+      <p>KnotモードはトーラスノットSDF、Gyroidモードは三重周期極小曲面（sin·cos の3項和）、BlobモードはSmooth Unionで融合するメタボール群を生成しています。いずれもGLSL内で完結する純粋なレイマーチングです。</p>
+    </div>
+  </div>
+  <div>
+    <p class="about_stack-label">Tech Stack</p>
+    <div class="about_tags">
+      <span class="about_tag">Raymarching</span>
+      <span class="about_tag">SDF</span>
+      <span class="about_tag">Sobel Edge</span>
+      <span class="about_tag">GLSL</span>
+      <span class="about_tag">Three.js</span>
+    </div>
+  </div>
+  <div class="about_back">
+    <a href="#"><span class="arrow">→</span> Back to Top</a>
+  </div>
+</section>
+
+<footer class="footer">
+  <span>© 2026</span>
+  <span>Experimental Lab</span>
+</footer>
+
+<script src="js/theme-toggle.js"></script>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ══════════════════════════════════════════
+//  Shared post-processing vertex
+// ══════════════════════════════════════════
+const postVert = `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position,1.0); }`;
+
+// ══════════════════════════════════════════
+//  Pass 1: Raymarching SDF → render target
+//  Output: R=luminance, G=normalX*0.5+0.5, B=normalY*0.5+0.5, A=hit
+// ══════════════════════════════════════════
+const raymarchVert = `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position,1.0); }`;
+
+const raymarchFrag = `
+precision highp float;
+varying vec2 vUv;
+uniform float uTime;
+uniform vec2  uResolution;
+uniform vec2  uMouse;
+uniform int   uShape; // 0=knot, 1=gyroid, 2=blob
+
+// ── SDF primitives ──
+float sdTorus(vec3 p, vec2 t){
+  vec2 q = vec2(length(p.xz)-t.x, p.y);
+  return length(q)-t.y;
+}
+
+float sdTorusKnot(vec3 p, float t){
+  // Trefoil knot via repeated torus with twist
+  float a = atan(p.x, p.z);
+  vec3 q = p;
+  // twist: rotate p.xy by 1.5*a (trefoil)
+  float c = cos(1.5*a), s = sin(1.5*a);
+  q.xy = mat2(c,-s,s,c) * p.xy;
+  return sdTorus(q, vec2(1.8, 0.4));
+}
+
+float sdGyroid(vec3 p, float scale, float thickness){
+  p *= scale;
+  float g = sin(p.x)*cos(p.y) + sin(p.y)*cos(p.z) + sin(p.z)*cos(p.x);
+  return abs(g)/scale - thickness;
+}
+
+float sdSphere(vec3 p, float r){ return length(p)-r; }
+
+float opSmoothUnion(float a, float b, float k){
+  float h = clamp(0.5+0.5*(b-a)/k, 0.0, 1.0);
+  return mix(b,a,h) - k*h*(1.0-h);
+}
+
+float sdBlob(vec3 p, float t){
+  float d = 1e10;
+  for(int i=0; i<5; i++){
+    float fi = float(i);
+    float phase = fi * 1.2566; // 2π/5
+    vec3 center = vec3(
+      sin(t*0.5 + phase) * 1.2,
+      cos(t*0.7 + phase*1.3) * 0.8,
+      sin(t*0.3 + phase*0.7) * 1.0
+    );
+    float r = 0.5 + 0.15*sin(t + fi*2.0);
+    d = opSmoothUnion(d, sdSphere(p - center, r), 0.6);
+  }
+  return d;
+}
+
+// ── Scene ──
+float scene(vec3 p){
+  float t = uTime;
+  // Slow rotation
+  float c = cos(t*0.3), s = sin(t*0.3);
+  p.xz = mat2(c,s,-s,c) * p.xz;
+  float c2 = cos(t*0.2), s2 = sin(t*0.2);
+  p.yz = mat2(c2,s2,-s2,c2) * p.yz;
+
+  if(uShape == 0) return sdTorusKnot(p, t);
+  if(uShape == 1) return sdGyroid(p, 2.5, 0.08);
+  return sdBlob(p, t);
+}
+
+vec3 calcNormal(vec3 p){
+  vec2 e = vec2(0.001, 0.0);
+  return normalize(vec3(
+    scene(p+e.xyy)-scene(p-e.xyy),
+    scene(p+e.yxy)-scene(p-e.yxy),
+    scene(p+e.yyx)-scene(p-e.yyx)
+  ));
+}
+
+void main(){
+  vec2 uv = (gl_FragCoord.xy - 0.5*uResolution) / min(uResolution.x, uResolution.y);
+
+  vec3 ro = vec3(0.0, 0.0, 4.5);
+  vec3 rd = normalize(vec3(uv, -1.5));
+
+  // Mouse-controlled light
+  vec3 lightDir = normalize(vec3(uMouse.x*1.5, uMouse.y*1.5 + 0.8, 1.2));
+
+  float t = 0.0;
+  float d;
+  for(int i=0; i<100; i++){
+    d = scene(ro + rd*t);
+    if(d < 0.001 || t > 30.0) break;
+    t += d;
+  }
+
+  if(d < 0.001){
+    vec3 p = ro + rd*t;
+    vec3 n = calcNormal(p);
+    float diff = max(dot(n, lightDir), 0.0);
+    float amb = 0.15;
+    float spec = pow(max(dot(reflect(-lightDir,n),-rd),0.0), 24.0) * 0.5;
+    float lum = amb + diff * 0.65 + spec;
+    // Encode: R=lum, GB=normal.xy remapped, A=1 (hit)
+    gl_FragColor = vec4(lum, n.x*0.5+0.5, n.y*0.5+0.5, 1.0);
+  } else {
+    gl_FragColor = vec4(0.0, 0.5, 0.5, 0.0); // miss
+  }
+}
+`;
+
+// ══════════════════════════════════════════
+//  Pass 2: ASCII with Sobel edge → direction glyphs
+// ══════════════════════════════════════════
+const asciiFrag = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D tScene;
+uniform sampler2D tAtlas;
+uniform vec2  uResolution;
+uniform float uTheme;
+uniform float uCellPx;
+uniform float uDensityCount; // 10
+uniform float uDirStart;     // 10 (index where direction chars start)
+uniform float uTotalChars;   // 14
+
+// Sample luminance from render target
+float lum(vec2 uv){
+  return texture2D(tScene, uv).r;
+}
+
+// Sample hit flag
+float hit(vec2 uv){
+  return texture2D(tScene, uv).a;
+}
+
+void main(){
+  vec2 cellCount = floor(uResolution / uCellPx);
+  vec2 cell = floor(vUv * cellCount);
+  vec2 cellUV = fract(vUv * cellCount);
+  vec2 centerUV = (cell + 0.5) / cellCount;
+
+  // Theme colors
+  vec3 fg = mix(vec3(0.0, 1.0, 0.53), vec3(0.063, 0.09, 0.125), uTheme);
+  vec3 bg = mix(vec3(0.039), vec3(0.957, 0.957, 0.941), uTheme);
+
+  float a = hit(centerUV);
+  if(a < 0.1){
+    gl_FragColor = vec4(bg, 1.0);
+    return;
+  }
+
+  // ── Sobel edge detection on luminance ──
+  vec2 texel = 1.0 / cellCount; // sample at cell resolution
+  float tl = lum(centerUV + vec2(-texel.x,  texel.y));
+  float tc = lum(centerUV + vec2(     0.0,  texel.y));
+  float tr = lum(centerUV + vec2( texel.x,  texel.y));
+  float ml = lum(centerUV + vec2(-texel.x,      0.0));
+  float mr = lum(centerUV + vec2( texel.x,      0.0));
+  float bl = lum(centerUV + vec2(-texel.x, -texel.y));
+  float bc = lum(centerUV + vec2(     0.0, -texel.y));
+  float br = lum(centerUV + vec2( texel.x, -texel.y));
+
+  // Also check alpha for edges at silhouette boundary
+  float atl = hit(centerUV + vec2(-texel.x,  texel.y));
+  float atc = hit(centerUV + vec2(     0.0,  texel.y));
+  float atr = hit(centerUV + vec2( texel.x,  texel.y));
+  float aml = hit(centerUV + vec2(-texel.x,      0.0));
+  float amr = hit(centerUV + vec2( texel.x,      0.0));
+  float abl = hit(centerUV + vec2(-texel.x, -texel.y));
+  float abc = hit(centerUV + vec2(     0.0, -texel.y));
+  float abr = hit(centerUV + vec2( texel.x, -texel.y));
+
+  // Sobel on luminance
+  float gxL = -tl - 2.0*ml - bl + tr + 2.0*mr + br;
+  float gyL = -tl - 2.0*tc - tr + bl + 2.0*bc + br;
+
+  // Sobel on alpha (silhouette edges)
+  float gxA = -atl - 2.0*aml - abl + atr + 2.0*amr + abr;
+  float gyA = -atl - 2.0*atc - atr + abl + 2.0*abc + abr;
+
+  float edgeL = sqrt(gxL*gxL + gyL*gyL);
+  float edgeA = sqrt(gxA*gxA + gyA*gyA);
+  float edge = max(edgeL, edgeA * 2.0);
+
+  float charIdx;
+
+  if(edge > 0.15){
+    // ── Edge: pick direction glyph ──
+    float gx = abs(gxA) > abs(gxL) ? gxA : gxL;
+    float gy = abs(gyA) > abs(gyL) ? gyA : gyL;
+    float angle = atan(gy, gx); // -π to π
+    // Normalize to 0..1 wrapping
+    float a = mod(angle + 3.14159, 3.14159) / 3.14159; // 0..1
+
+    // Map angle to 4 directions:
+    // 0°/180° (horiz gradient) → vertical edge → |  (index 2)
+    // 90°     (vert gradient)  → horiz edge   → —  (index 0)
+    // 45°     → \  (index 3)
+    // 135°    → /  (index 1)
+    float dir;
+    if(a < 0.125 || a >= 0.875)      dir = 2.0; // |
+    else if(a < 0.375)               dir = 3.0; // backslash
+    else if(a < 0.625)               dir = 0.0; // —
+    else                              dir = 1.0; // /
+
+    charIdx = uDirStart + dir;
+  } else {
+    // ── Interior: density ramp ──
+    float l = lum(centerUV);
+    charIdx = floor(l * (uDensityCount - 1.0) + 0.5);
+  }
+
+  // Sample glyph from atlas
+  float atlasX = (charIdx + cellUV.x) / uTotalChars;
+  float glyph = texture2D(tAtlas, vec2(atlasX, 1.0 - cellUV.y)).r;
+
+  // Brighten edge glyphs slightly
+  float brightness = edge > 0.15 ? 1.0 : 0.7 + 0.3 * lum(centerUV);
+  vec3 col = mix(bg, fg * brightness, glyph);
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+// ══════════════════════════════════════════
+//  Theme
+// ══════════════════════════════════════════
+function themeVal(){
+  return document.documentElement.getAttribute('data-theme') === 'light' ? 1.0 : 0.0;
+}
+
+// ══════════════════════════════════════════
+//  Glyph atlas: density + direction chars
+// ══════════════════════════════════════════
+//  Density (10):  .:-=+*#%@
+//  Direction (4): — / | \
+const DENSITY_CHARS = ' .:-=+*#%@';
+const DIR_CHARS = '\u2014/|\\';  // em-dash, slash, pipe, backslash
+const ALL_CHARS = DENSITY_CHARS + DIR_CHARS;
+const CELL_PX = 10;
+
+function buildAtlas(){
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size * ALL_CHARS.length;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#fff';
+  ctx.font = `${size * 0.82}px "Space Mono", monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for(let i = 0; i < ALL_CHARS.length; i++){
+    ctx.fillText(ALL_CHARS[i], size * i + size/2, size/2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+const atlasTex = buildAtlas();
+
+// ══════════════════════════════════════════
+//  Renderer
+// ══════════════════════════════════════════
+const canvas = document.getElementById('hero-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const PR = Math.min(window.devicePixelRatio, 2);
+renderer.setPixelRatio(PR);
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+let W = window.innerWidth, H = window.innerHeight;
+let rt = new THREE.WebGLRenderTarget(W * PR, H * PR, {
+  type: THREE.FloatType,  // need float for luminance precision
+});
+
+// ══════════════════════════════════════════
+//  Pass 1 scene: fullscreen quad + raymarching
+// ══════════════════════════════════════════
+const raymarchScene = new THREE.Scene();
+const orthoCamera = new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+
+let currentShape = 0; // 0=knot, 1=gyroid, 2=blob
+
+const raymarchUniforms = {
+  uTime:       { value: 0 },
+  uResolution: { value: new THREE.Vector2(W * PR, H * PR) },
+  uMouse:      { value: new THREE.Vector2(0, 0) },
+  uShape:      { value: 0 },
+};
+
+const raymarchMat = new THREE.ShaderMaterial({
+  vertexShader: raymarchVert,
+  fragmentShader: raymarchFrag,
+  uniforms: raymarchUniforms,
+});
+raymarchScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2), raymarchMat));
+
+// ══════════════════════════════════════════
+//  Pass 2 scene: ASCII post-processing
+// ══════════════════════════════════════════
+const postScene = new THREE.Scene();
+
+const postUniforms = {
+  tScene:       { value: rt.texture },
+  tAtlas:       { value: atlasTex },
+  uResolution:  { value: new THREE.Vector2(W * PR, H * PR) },
+  uTheme:       { value: themeVal() },
+  uCellPx:      { value: CELL_PX },
+  uDensityCount:{ value: DENSITY_CHARS.length },
+  uDirStart:    { value: DENSITY_CHARS.length },
+  uTotalChars:  { value: ALL_CHARS.length },
+};
+
+const postMat = new THREE.ShaderMaterial({
+  vertexShader: postVert,
+  fragmentShader: asciiFrag,
+  uniforms: postUniforms,
+});
+postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2), postMat));
+
+// ══════════════════════════════════════════
+//  Preset switcher
+// ══════════════════════════════════════════
+const SHAPES = { knot: 0, gyroid: 1, blob: 2 };
+
+document.querySelectorAll('.hero_exp-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const exp = btn.dataset.exp;
+    if(SHAPES[exp] === currentShape) return;
+    currentShape = SHAPES[exp];
+    raymarchUniforms.uShape.value = currentShape;
+    document.querySelectorAll('.hero_exp-btn').forEach(b => b.setAttribute('aria-pressed','false'));
+    btn.setAttribute('aria-pressed','true');
+  });
+});
+
+// ══════════════════════════════════════════
+//  Mouse
+// ══════════════════════════════════════════
+const mouse = new THREE.Vector2(0, 0);
+const target = new THREE.Vector2(0, 0);
+
+window.addEventListener('pointermove', (e) => {
+  target.x = (e.clientX / W) * 2 - 1;
+  target.y = -(e.clientY / H) * 2 + 1;
+});
+
+// ══════════════════════════════════════════
+//  Theme
+// ══════════════════════════════════════════
+window.addEventListener('themechange', () => {
+  postUniforms.uTheme.value = themeVal();
+});
+
+// ══════════════════════════════════════════
+//  Resize
+// ══════════════════════════════════════════
+window.addEventListener('resize', () => {
+  W = window.innerWidth; H = window.innerHeight;
+  renderer.setSize(W, H);
+  rt.setSize(W * PR, H * PR);
+  raymarchUniforms.uResolution.value.set(W * PR, H * PR);
+  postUniforms.uResolution.value.set(W * PR, H * PR);
+});
+
+// ══════════════════════════════════════════
+//  Animate
+// ══════════════════════════════════════════
+const clock = new THREE.Clock();
+
+function animate(){
+  requestAnimationFrame(animate);
+
+  mouse.x += (target.x - mouse.x) * 0.05;
+  mouse.y += (target.y - mouse.y) * 0.05;
+
+  raymarchUniforms.uTime.value = clock.getElapsedTime();
+  raymarchUniforms.uMouse.value.set(mouse.x, mouse.y);
+
+  // Pass 1: raymarching → render target
+  renderer.setRenderTarget(rt);
+  renderer.render(raymarchScene, orthoCamera);
+
+  // Pass 2: ASCII post-process → screen
+  renderer.setRenderTarget(null);
+  renderer.render(postScene, orthoCamera);
+}
+animate();
+</script>
+</body>
+</html>

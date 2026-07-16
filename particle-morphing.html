@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Particle Morphing — Creative Playground</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+JP:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- FIXED HEADER -->
+<header id="top" class="header">
+  <div class="header_brand">
+    <div class="header_dot"></div>
+    <span class="header_label">Lab / Experiment</span>
+    <a href="index.html" class="header_back">Index</a>
+  </div>
+
+
+  <button id="theme-toggle" class="header_theme-toggle" type="button" aria-label="ライトモードに切り替え">
+    <!-- Sun icon (light mode active → show this) -->
+    <svg class="header_theme-icon js-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true">
+      <circle cx="12" cy="12" r="5"/>
+      <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+    </svg>
+    <!-- Moon icon (dark mode active → show this) -->
+    <svg class="header_theme-icon js-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+    </svg>
+    <span class="js-theme-label">Light</span>
+  </button>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+  <canvas id="hero-canvas" class="hero_canvas"></canvas>
+  <div class="hero_grid-overlay"></div>
+
+  <div class="hero_title">
+    <h1>Particle Morphing</h1>
+    <p>Interactive WebGL Particles</p>
+  </div>
+
+  <a href="#about" class="hero_scroll">
+    <span>Scroll</span>
+    <svg class="hero_scroll-arrow" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M1 1l5 5 5-5"/>
+    </svg>
+  </a>
+
+  <div class="hero_experiments">
+    <button class="hero_exp-btn" aria-pressed="true"  data-exp="sphere">Sphere</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="field">Field</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="wave">Wave</button>
+  </div>
+</section>
+
+<!-- ABOUT -->
+<section id="about" class="about">
+  <hgroup class="heading">
+    <p class="heading_label">01 — About</p>
+    <h2 class="heading_title">Particle Morphing System</h2>
+  </hgroup>
+
+  <div class="about_grid">
+    <div>
+      <p>4,000個のパーティクルをカスタムGLSLシェーダーで描画し、3つの形状間をモーフィングで遷移させるインタラクティブ実験です。加算ブレンドによる発光表現と、近接パーティクル同士を結ぶコネクションラインが立体構造を浮かび上がらせます。</p>
+    </div>
+    <div>
+      <p>マウス座標をuniformとしてシェーダーに渡し、カーソル周辺のパーティクルがリアルタイムに反応します。Sphere・Field・Waveの3モードはeaseInOutCubicで滑らかに遷移し、Wave モードではsin/cosの重ね合わせで水面のような波形を生成しています。</p>
+    </div>
+  </div>
+
+  <div>
+    <p class="about_stack-label">Tech Stack</p>
+    <div class="about_tags">
+      <span class="about_tag">Three.js</span>
+      <span class="about_tag">WebGL</span>
+      <span class="about_tag">GLSL</span>
+      <span class="about_tag">JavaScript</span>
+      <span class="about_tag">HTML / CSS</span>
+    </div>
+  </div>
+
+  <div class="about_back">
+    <a href="#">
+      <span class="arrow">→</span>
+      Back to Top
+    </a>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <span>© 2026</span>
+  <span>Experimental Lab</span>
+</footer>
+
+<!-- Theme toggle (non-module, runs immediately) -->
+<script src="js/theme-toggle.js"></script>
+
+<!-- Three.js (ES module import map) -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ── Theme-aware colors ──
+const THEME = {
+  dark:  { bg: 0x0a0a0a, particle: 0x00ff88, line: 0x00ff88, lineOpacity: 0.09, blend: THREE.AdditiveBlending },
+  light: { bg: 0xf4f4f0, particle: 0x101720, line: 0x05091e, lineOpacity: 0.25, blend: THREE.NormalBlending },
+};
+
+function currentThemeColors() {
+  const t = document.documentElement.getAttribute('data-theme') || 'dark';
+  return THEME[t] || THEME.dark;
+}
+
+// ── State ──
+const mouse = new THREE.Vector2(0, 0);
+const target = new THREE.Vector2(0, 0);
+let currentExp = 'sphere';
+let clock = new THREE.Clock();
+
+// ── Renderer ──
+const canvas = document.getElementById('hero-canvas');
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  alpha: true,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const initColors = currentThemeColors();
+renderer.setClearColor(initColors.bg, 1);
+
+// ── Scene & Camera ──
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 0, 4);
+
+// ── Particle Geometry ──
+const PARTICLE_COUNT = 4000;
+
+function createSpherePositions() {
+  const positions = new Float32Array(PARTICLE_COUNT * 3);
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const phi = Math.acos(2 * Math.random() - 1);
+    const theta = Math.random() * Math.PI * 2;
+    const r = 2.2;
+    positions[i * 3]     = r * Math.sin(phi) * Math.cos(theta);
+    positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+    positions[i * 3 + 2] = r * Math.cos(phi);
+  }
+  return positions;
+}
+
+function createFieldPositions() {
+  const positions = new Float32Array(PARTICLE_COUNT * 3);
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    positions[i * 3]     = (Math.random() - 0.5) * 6;
+    positions[i * 3 + 1] = (Math.random() - 0.5) * 4;
+    positions[i * 3 + 2] = (Math.random() - 0.5) * 3;
+  }
+  return positions;
+}
+
+function createWavePositions() {
+  const positions = new Float32Array(PARTICLE_COUNT * 3);
+  const gridSize = Math.ceil(Math.sqrt(PARTICLE_COUNT));
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const col = i % gridSize;
+    const row = Math.floor(i / gridSize);
+    positions[i * 3]     = (col / gridSize - 0.5) * 6;
+    positions[i * 3 + 1] = 0;
+    positions[i * 3 + 2] = (row / gridSize - 0.5) * 6;
+  }
+  return positions;
+}
+
+// ── Custom Shader Material ──
+const vertexShader = `
+  attribute float aRandom;
+  uniform float uTime;
+  uniform float uMouse;
+  uniform float uMouseY;
+  varying float vAlpha;
+
+  void main() {
+    vec3 pos = position;
+
+    float displacement = sin(pos.x * 3.0 + uTime) * cos(pos.y * 2.0 + uTime * 0.7) * 0.08;
+    pos += normal * displacement * aRandom;
+
+    float dist = length(pos.xy - vec2(uMouse, uMouseY) * 1.5);
+    float influence = smoothstep(1.8, 0.0, dist) * 0.15;
+    pos.z += influence;
+
+    vAlpha = 0.45 + aRandom * 0.5;
+
+    vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+    gl_PointSize = (4.0 + aRandom * 2.5) * (1.0 / -mvPosition.z);
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`;
+
+const fragmentShader = `
+  varying float vAlpha;
+  uniform vec3 uColor;
+
+  void main() {
+    float d = length(gl_PointCoord - vec2(0.5));
+    if (d > 0.5) discard;
+
+    float fade = 1.0 - smoothstep(0.0, 0.5, d);
+    gl_FragColor = vec4(uColor, vAlpha * fade);
+  }
+`;
+
+// ── Particles ──
+const geometry = new THREE.BufferGeometry();
+const spherePos = createSpherePositions();
+geometry.setAttribute('position', new THREE.BufferAttribute(spherePos.slice(), 3));
+
+const randoms = new Float32Array(PARTICLE_COUNT);
+for (let i = 0; i < PARTICLE_COUNT; i++) randoms[i] = Math.random();
+geometry.setAttribute('aRandom', new THREE.BufferAttribute(randoms, 1));
+
+const normals = new Float32Array(PARTICLE_COUNT * 3);
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  const x = spherePos[i * 3], y = spherePos[i * 3 + 1], z = spherePos[i * 3 + 2];
+  const len = Math.sqrt(x * x + y * y + z * z) || 1;
+  normals[i * 3] = x / len;
+  normals[i * 3 + 1] = y / len;
+  normals[i * 3 + 2] = z / len;
+}
+geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+
+const material = new THREE.ShaderMaterial({
+  vertexShader,
+  fragmentShader,
+  uniforms: {
+    uTime:   { value: 0 },
+    uMouse:  { value: 0 },
+    uMouseY: { value: 0 },
+    uColor:  { value: new THREE.Color(initColors.particle) },
+  },
+  transparent: true,
+  depthWrite: false,
+  blending: initColors.blend,
+});
+
+const points = new THREE.Points(geometry, material);
+scene.add(points);
+
+// ── Connection Lines ──
+const lineGeo = new THREE.BufferGeometry();
+const MAX_LINES = 800;
+const linePositions = new Float32Array(MAX_LINES * 6);
+lineGeo.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
+lineGeo.setDrawRange(0, 0);
+
+const lineMat = new THREE.LineBasicMaterial({
+  color: initColors.line,
+  transparent: true,
+  opacity: initColors.lineOpacity,
+  blending: initColors.blend,
+  depthWrite: false,
+});
+const lines = new THREE.LineSegments(lineGeo, lineMat);
+scene.add(lines);
+
+// ── Theme change listener ──
+window.addEventListener('themechange', (e) => {
+  const c = THEME[e.detail.theme] || THEME.dark;
+  renderer.setClearColor(c.bg, 1);
+  material.uniforms.uColor.value.set(c.particle);
+  material.blending = c.blend;
+  material.needsUpdate = true;
+  lineMat.color.set(c.line);
+  lineMat.opacity = c.lineOpacity;
+  lineMat.blending = c.blend;
+  lineMat.needsUpdate = true;
+});
+
+// ── Morphing ──
+let morphFrom = spherePos;
+let morphTo = spherePos;
+let morphProgress = 1;
+const MORPH_SPEED = 1.8;
+
+function morphTo_(targetPositions) {
+  const pos = geometry.attributes.position.array;
+  morphFrom = new Float32Array(pos);
+  morphTo = targetPositions;
+  morphProgress = 0;
+}
+
+function updateLines() {
+  const pos = geometry.attributes.position.array;
+  let lineIdx = 0;
+  const threshold = currentExp === 'field' ? 0.7 : 0.55;
+
+  const step = Math.max(1, Math.floor(PARTICLE_COUNT / 400));
+  for (let i = 0; i < PARTICLE_COUNT && lineIdx < MAX_LINES; i += step) {
+    for (let j = i + step; j < PARTICLE_COUNT && lineIdx < MAX_LINES; j += step) {
+      const dx = pos[i * 3] - pos[j * 3];
+      const dy = pos[i * 3 + 1] - pos[j * 3 + 1];
+      const dz = pos[i * 3 + 2] - pos[j * 3 + 2];
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < threshold * threshold) {
+        const k = lineIdx * 6;
+        linePositions[k]     = pos[i * 3];
+        linePositions[k + 1] = pos[i * 3 + 1];
+        linePositions[k + 2] = pos[i * 3 + 2];
+        linePositions[k + 3] = pos[j * 3];
+        linePositions[k + 4] = pos[j * 3 + 1];
+        linePositions[k + 5] = pos[j * 3 + 2];
+        lineIdx++;
+      }
+    }
+  }
+  lineGeo.setDrawRange(0, lineIdx * 2);
+  lineGeo.attributes.position.needsUpdate = true;
+}
+
+// ── Experiment switcher ──
+const expBtns = document.querySelectorAll('.hero_exp-btn');
+expBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    const exp = btn.dataset.exp;
+    if (exp === currentExp) return;
+    currentExp = exp;
+
+    expBtns.forEach(b => b.setAttribute('aria-pressed', 'false'));
+    btn.setAttribute('aria-pressed', 'true');
+
+    switch (exp) {
+      case 'sphere': morphTo_(createSpherePositions()); break;
+      case 'field':  morphTo_(createFieldPositions());  break;
+      case 'wave':   morphTo_(createWavePositions());   break;
+    }
+  });
+});
+
+// ── Mouse tracking ──
+window.addEventListener('pointermove', (e) => {
+  target.x = (e.clientX / window.innerWidth) * 2 - 1;
+  target.y = -(e.clientY / window.innerHeight) * 2 + 1;
+});
+
+// ── Resize ──
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ── Animate ──
+let lineTimer = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  const dt = clock.getDelta();
+  const elapsed = clock.getElapsedTime();
+
+  mouse.x += (target.x - mouse.x) * 0.05;
+  mouse.y += (target.y - mouse.y) * 0.05;
+
+  if (morphProgress < 1) {
+    morphProgress = Math.min(1, morphProgress + dt * MORPH_SPEED);
+    const ease = morphProgress < 0.5
+      ? 4 * morphProgress * morphProgress * morphProgress
+      : 1 - Math.pow(-2 * morphProgress + 2, 3) / 2;
+
+    const pos = geometry.attributes.position.array;
+    for (let i = 0; i < PARTICLE_COUNT * 3; i++) {
+      pos[i] = morphFrom[i] + (morphTo[i] - morphFrom[i]) * ease;
+    }
+    geometry.attributes.position.needsUpdate = true;
+  }
+
+  if (currentExp === 'wave' && morphProgress >= 1) {
+    const pos = geometry.attributes.position.array;
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const x = pos[i * 3];
+      const z = pos[i * 3 + 2];
+      pos[i * 3 + 1] = Math.sin(x * 2 + elapsed * 1.5) * Math.cos(z * 2 + elapsed) * 0.4;
+    }
+    geometry.attributes.position.needsUpdate = true;
+  }
+
+  material.uniforms.uTime.value = elapsed;
+  material.uniforms.uMouse.value = mouse.x;
+  material.uniforms.uMouseY.value = mouse.y;
+
+  points.rotation.y = elapsed * 0.08 + mouse.x * 0.3;
+  points.rotation.x = mouse.y * 0.2;
+  lines.rotation.copy(points.rotation);
+
+  lineTimer += dt;
+  if (lineTimer > 0.15) {
+    lineTimer = 0;
+    updateLines();
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>

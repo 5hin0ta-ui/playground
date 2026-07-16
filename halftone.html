@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Halftone Instrument — Creative Playground</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+JP:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- FIXED HEADER -->
+<header id="top" class="header">
+  <div class="header_brand">
+    <div class="header_dot"></div>
+    <span class="header_label">Lab / Experiment</span>
+    <a href="index.html" class="header_back">Index</a>
+  </div>
+  <button id="theme-toggle" class="header_theme-toggle" type="button" aria-label="ライトモードに切り替え">
+    <svg class="header_theme-icon js-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true">
+      <circle cx="12" cy="12" r="5"/>
+      <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+    </svg>
+    <svg class="header_theme-icon js-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+    </svg>
+    <span class="js-theme-label">Light</span>
+  </button>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+  <canvas id="hero-canvas" class="hero_canvas"></canvas>
+  <div class="hero_grid-overlay"></div>
+  <div class="hero_title">
+    <h1>Halftone Instrument</h1>
+    <p id="mode-label">RGB Additive — Shadow Mask</p>
+  </div>
+  <a href="#about" class="hero_scroll">
+    <span>Scroll</span>
+    <svg class="hero_scroll-arrow" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l5 5 5-5"/></svg>
+  </a>
+  <div class="hero_experiments">
+    <button class="hero_exp-btn" aria-pressed="true"  data-exp="mono">Mono</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="cmyk">CMYK</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="riso">Riso</button>
+  </div>
+</section>
+
+<!-- ABOUT -->
+<section id="about" class="about">
+  <hgroup class="heading">
+    <p class="heading_label">01 — About</p>
+    <h2 class="heading_title">Tangible Halftone</h2>
+  </hgroup>
+  <div class="about_grid">
+    <div>
+      <p>網点の1粒1粒に物理挙動を与え、ポインタで押すとバネで戻り波紋が伝播する「触れるハーフトーン」の実験です。低解像度の波動方程式シミュレーションを裏で走らせ、各ドットがその変位場をサンプリングして位置と半径を変調しています。</p>
+    </div>
+    <div>
+      <p>テーマトグルが印刷と画面の切替になっています。ライトモード＝CMYK減法混色の印刷網点（multiply合成）、ダークモード＝RGB加法混色のブラウン管シャドウマスク（additive合成）。CMYKモードではC15°/M75°/Y0°/K45°の4層回転グリッドがロゼッタ模様のモアレを生み、ドラッグで歪みます。</p>
+    </div>
+  </div>
+  <div>
+    <p class="about_stack-label">Tech Stack</p>
+    <div class="about_tags">
+      <span class="about_tag">Canvas 2D</span>
+      <span class="about_tag">Wave Equation</span>
+      <span class="about_tag">CMYK</span>
+      <span class="about_tag">Compositing</span>
+      <span class="about_tag">Physics</span>
+    </div>
+  </div>
+  <div class="about_back">
+    <a href="#"><span class="arrow">→</span> Back to Top</a>
+  </div>
+</section>
+
+<footer class="footer">
+  <span>© 2026</span>
+  <span>Experimental Lab</span>
+</footer>
+
+<script src="js/theme-toggle.js"></script>
+
+<script>
+;(function(){
+  'use strict';
+
+  // ══════════════════════════════════════════
+  //  Theme: Light = CMYK print, Dark = RGB CRT
+  // ══════════════════════════════════════════
+  function isDark(){ return document.documentElement.getAttribute('data-theme') !== 'light'; }
+
+  var modeLabel = document.getElementById('mode-label');
+  function updateLabel(){
+    modeLabel.textContent = isDark()
+      ? 'RGB Additive \u2014 Shadow Mask'
+      : 'CMYK Subtractive \u2014 Process Print';
+  }
+  updateLabel();
+
+  // ══════════════════════════════════════════
+  //  Canvas
+  // ══════════════════════════════════════════
+  var canvas = document.getElementById('hero-canvas');
+  var ctx = canvas.getContext('2d');
+  var W, H, PR;
+
+  function resize(){
+    PR = Math.min(window.devicePixelRatio, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * PR; canvas.height = H * PR;
+    ctx.setTransform(PR, 0, 0, PR, 0, 0);
+    buildLuminanceSource();
+    initWaveField();
+  }
+
+  // ══════════════════════════════════════════
+  //  Luminance source (offscreen)
+  // ══════════════════════════════════════════
+  var lumCanvas, lumCtx, lumData;
+
+  function buildLuminanceSource(){
+    lumCanvas = document.createElement('canvas');
+    lumCanvas.width = W; lumCanvas.height = H;
+    lumCtx = lumCanvas.getContext('2d');
+
+    // Gradient background
+    var grd = lumCtx.createRadialGradient(W*0.5, H*0.45, 0, W*0.5, H*0.45, Math.max(W,H)*0.6);
+    grd.addColorStop(0, '#fff');
+    grd.addColorStop(0.5, '#aaa');
+    grd.addColorStop(1, '#333');
+    lumCtx.fillStyle = grd;
+    lumCtx.fillRect(0, 0, W, H);
+
+    // Large text
+    lumCtx.fillStyle = '#000';
+    lumCtx.font = 'bold ' + Math.min(W * 0.18, 200) + 'px "Space Mono", monospace';
+    lumCtx.textAlign = 'center';
+    lumCtx.textBaseline = 'middle';
+    lumCtx.fillText('HALF', W*0.5, H*0.35);
+    lumCtx.fillText('TONE', W*0.5, H*0.6);
+
+    lumData = lumCtx.getImageData(0, 0, W, H).data;
+  }
+
+  function getLum(x, y){
+    var ix = Math.floor(Math.max(0, Math.min(x, W-1)));
+    var iy = Math.floor(Math.max(0, Math.min(y, H-1)));
+    var idx = (iy * W + ix) * 4;
+    return (lumData[idx] * 0.299 + lumData[idx+1] * 0.587 + lumData[idx+2] * 0.114) / 255;
+  }
+
+  // ══════════════════════════════════════════
+  //  Wave field (2D wave equation on low-res grid)
+  // ══════════════════════════════════════════
+  var WF_W = 80, WF_H = 50;
+  var wfCurr, wfPrev;
+  var wfDamping = 0.96;
+  var wfSpeed = 0.25;
+
+  function initWaveField(){
+    var n = WF_W * WF_H;
+    wfCurr = new Float32Array(n);
+    wfPrev = new Float32Array(n);
+  }
+  initWaveField();
+
+  function stepWaveField(){
+    var next = new Float32Array(WF_W * WF_H);
+    for(var y = 1; y < WF_H-1; y++){
+      for(var x = 1; x < WF_W-1; x++){
+        var i = y * WF_W + x;
+        var neighbors = wfCurr[i-1] + wfCurr[i+1] + wfCurr[i-WF_W] + wfCurr[i+WF_W];
+        next[i] = (2 * wfCurr[i] - wfPrev[i] + wfSpeed * (neighbors - 4 * wfCurr[i])) * wfDamping;
+      }
+    }
+    wfPrev = wfCurr;
+    wfCurr = next;
+  }
+
+  function pokeWaveField(px, py, strength){
+    var gx = Math.floor(px / W * WF_W);
+    var gy = Math.floor(py / H * WF_H);
+    var radius = 3;
+    for(var dy = -radius; dy <= radius; dy++){
+      for(var dx = -radius; dx <= radius; dx++){
+        var ix = gx + dx, iy = gy + dy;
+        if(ix < 0 || ix >= WF_W || iy < 0 || iy >= WF_H) continue;
+        var d = Math.sqrt(dx*dx + dy*dy);
+        if(d <= radius){
+          wfCurr[iy * WF_W + ix] += strength * (1 - d/radius);
+        }
+      }
+    }
+  }
+
+  function sampleWaveField(px, py){
+    var gx = px / W * WF_W;
+    var gy = py / H * WF_H;
+    var ix = Math.floor(gx), iy = Math.floor(gy);
+    if(ix < 0 || ix >= WF_W-1 || iy < 0 || iy >= WF_H-1) return 0;
+    // Bilinear
+    var fx = gx - ix, fy = gy - iy;
+    var i = iy * WF_W + ix;
+    var v = wfCurr[i] * (1-fx)*(1-fy) + wfCurr[i+1] * fx*(1-fy) +
+            wfCurr[i+WF_W] * (1-fx)*fy + wfCurr[i+WF_W+1] * fx*fy;
+    return v;
+  }
+
+  // ══════════════════════════════════════════
+  //  Pointer
+  // ══════════════════════════════════════════
+  var pointer = { x: -999, y: -999, down: false, prevX: -999, prevY: -999 };
+
+  canvas.addEventListener('pointerdown', function(e){ pointer.down = true; pointer.x = e.clientX; pointer.y = e.clientY; });
+  window.addEventListener('pointermove', function(e){
+    pointer.prevX = pointer.x; pointer.prevY = pointer.y;
+    pointer.x = e.clientX; pointer.y = e.clientY;
+  });
+  window.addEventListener('pointerup', function(){ pointer.down = false; });
+
+  // ══════════════════════════════════════════
+  //  Layer configs
+  // ══════════════════════════════════════════
+  var PRESETS = {
+    mono: {
+      layers: function(dark){
+        return [{ angle: 45, color: dark ? 'rgba(0,255,136,' : 'rgba(0,0,0,', offset: [0,0] }];
+      }
+    },
+    cmyk: {
+      layers: function(dark){
+        if(dark){
+          // RGB additive (CRT shadow mask)
+          return [
+            { angle: 15, color: 'rgba(255,60,60,',   offset: [0,0] },
+            { angle: 75, color: 'rgba(60,255,60,',    offset: [0,0] },
+            { angle: 45, color: 'rgba(60,100,255,',   offset: [0,0] },
+          ];
+        } else {
+          // CMYK subtractive (process print)
+          return [
+            { angle: 15, color: 'rgba(0,174,239,',   offset: [0,0] },
+            { angle: 75, color: 'rgba(236,0,140,',    offset: [0,0] },
+            { angle:  0, color: 'rgba(255,242,0,',    offset: [0,0] },
+            { angle: 45, color: 'rgba(35,31,32,',     offset: [0,0] },
+          ];
+        }
+      }
+    },
+    riso: {
+      layers: function(dark){
+        if(dark){
+          return [
+            { angle: 15, color: 'rgba(255,80,120,',  offset: [-1.5, -1] },
+            { angle: 75, color: 'rgba(60,180,255,',   offset: [1.5, 1] },
+          ];
+        } else {
+          return [
+            { angle: 15, color: 'rgba(220,50,80,',   offset: [-2, -1.5] },
+            { angle: 75, color: 'rgba(0,100,180,',     offset: [2, 1.5] },
+          ];
+        }
+      }
+    }
+  };
+
+  var currentPreset = 'mono';
+  var DOT_SPACING = 10;
+  var MAX_RADIUS;
+
+  function updateSpacing(){
+    MAX_RADIUS = DOT_SPACING * 0.52;
+  }
+  updateSpacing();
+
+  // ══════════════════════════════════════════
+  //  Draw
+  // ══════════════════════════════════════════
+  function drawLayer(layer, dark){
+    var cos = Math.cos(layer.angle * Math.PI / 180);
+    var sin = Math.sin(layer.angle * Math.PI / 180);
+    var ox = layer.offset[0], oy = layer.offset[1];
+
+    // How many dots needed to cover the screen after rotation
+    var diag = Math.sqrt(W*W + H*H);
+    var cols = Math.ceil(diag / DOT_SPACING) + 2;
+    var rows = Math.ceil(diag / DOT_SPACING) + 2;
+    var halfCols = Math.floor(cols / 2);
+    var halfRows = Math.floor(rows / 2);
+    var cx = W / 2, cy = H / 2;
+
+    for(var gy = -halfRows; gy <= halfRows; gy++){
+      for(var gx = -halfCols; gx <= halfCols; gx++){
+        // Grid position (rotated)
+        var lx = gx * DOT_SPACING;
+        var ly = gy * DOT_SPACING;
+        var sx = cx + lx * cos - ly * sin + ox;
+        var sy = cy + lx * sin + ly * cos + oy;
+
+        // Cull off-screen
+        if(sx < -MAX_RADIUS || sx > W + MAX_RADIUS || sy < -MAX_RADIUS || sy > H + MAX_RADIUS) continue;
+
+        // Wave displacement
+        var wave = sampleWaveField(sx, sy);
+        var dx = wave * 3;
+        var dy = wave * 3;
+
+        // Sample luminance at this position
+        var lum = getLum(sx, sy);
+
+        // Radius from luminance
+        var radius;
+        if(dark){
+          // Bright areas → big dots (additive)
+          radius = MAX_RADIUS * Math.sqrt(lum);
+        } else {
+          // Dark areas → big dots (subtractive print)
+          radius = MAX_RADIUS * Math.sqrt(1 - lum);
+        }
+
+        // Wave modulates radius
+        radius = Math.max(0.3, radius + Math.abs(wave) * 2);
+
+        // Riso grain
+        if(currentPreset === 'riso'){
+          radius *= 0.8 + Math.random() * 0.4;
+        }
+
+        if(radius < 0.3) continue;
+
+        // Alpha based on radius
+        var alpha = Math.min(0.85, radius / MAX_RADIUS * 0.9);
+
+        ctx.beginPath();
+        ctx.arc(sx + dx, sy + dy, radius, 0, Math.PI * 2);
+        ctx.fillStyle = layer.color + alpha.toFixed(3) + ')';
+        ctx.fill();
+      }
+    }
+  }
+
+  // ══════════════════════════════════════════
+  //  Animation
+  // ══════════════════════════════════════════
+  var lastTime = performance.now();
+
+  function animate(now){
+    requestAnimationFrame(animate);
+    var dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+
+    var dark = isDark();
+
+    // Poke wave field with pointer
+    if(pointer.x > 0 && pointer.x < W && pointer.y > 0 && pointer.y < H){
+      var speed = Math.sqrt(
+        Math.pow(pointer.x - pointer.prevX, 2) +
+        Math.pow(pointer.y - pointer.prevY, 2)
+      );
+      var strength = pointer.down ? 8 : Math.min(speed * 0.15, 4);
+      if(strength > 0.3){
+        pokeWaveField(pointer.x, pointer.y, strength);
+      }
+    }
+
+    // Step wave simulation (multiple sub-steps for stability)
+    for(var s = 0; s < 3; s++) stepWaveField();
+
+    // Clear
+    ctx.fillStyle = dark ? '#0a0a0a' : '#f4f4f0';
+    ctx.fillRect(0, 0, W, H);
+
+    // Blending mode
+    var preset = PRESETS[currentPreset];
+    var layers = preset.layers(dark);
+
+    if(layers.length > 1){
+      ctx.globalCompositeOperation = dark ? 'lighter' : 'multiply';
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    // Draw layers
+    for(var i = 0; i < layers.length; i++){
+      drawLayer(layers[i], dark);
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  requestAnimationFrame(animate);
+
+  // ══════════════════════════════════════════
+  //  Preset switcher
+  // ══════════════════════════════════════════
+  document.querySelectorAll('.hero_exp-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var exp = btn.dataset.exp;
+      if(exp === currentPreset) return;
+      currentPreset = exp;
+      DOT_SPACING = exp === 'cmyk' ? 12 : exp === 'riso' ? 11 : 10;
+      updateSpacing();
+      document.querySelectorAll('.hero_exp-btn').forEach(function(b){ b.setAttribute('aria-pressed','false'); });
+      btn.setAttribute('aria-pressed','true');
+    });
+  });
+
+  // ══════════════════════════════════════════
+  //  Theme
+  // ══════════════════════════════════════════
+  window.addEventListener('themechange', function(){ updateLabel(); });
+
+  // ══════════════════════════════════════════
+  //  Resize
+  // ══════════════════════════════════════════
+  window.addEventListener('resize', function(){ resize(); });
+
+  resize();
+})();
+</script>
+</body>
+</html>

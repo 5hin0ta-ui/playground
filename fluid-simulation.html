@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluid Simulation — Creative Playground</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+JP:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- FIXED HEADER -->
+<header id="top" class="header">
+  <div class="header_brand">
+    <div class="header_dot"></div>
+    <span class="header_label">Lab / Experiment</span>
+    <a href="index.html" class="header_back">Index</a>
+  </div>
+
+
+  <button id="theme-toggle" class="header_theme-toggle" type="button" aria-label="ライトモードに切り替え">
+    <!-- Sun icon (light mode active → show this) -->
+    <svg class="header_theme-icon js-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true">
+      <circle cx="12" cy="12" r="5"/>
+      <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+    </svg>
+    <!-- Moon icon (dark mode active → show this) -->
+    <svg class="header_theme-icon js-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+    </svg>
+    <span class="js-theme-label">Light</span>
+  </button>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+  <canvas id="hero-canvas" class="hero_canvas"></canvas>
+  <div class="hero_grid-overlay"></div>
+
+  <div class="hero_title">
+    <h1>Fluid Simulation</h1>
+    <p>Realtime Navier-Stokes Solver</p>
+  </div>
+
+  <a href="#about" class="hero_scroll">
+    <span>Scroll</span>
+    <svg class="hero_scroll-arrow" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M1 1l5 5 5-5"/>
+    </svg>
+  </a>
+
+  <div class="hero_experiments">
+    <button class="hero_exp-btn" aria-pressed="true"  data-exp="ink">Ink</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="smoke">Smoke</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="vortex">Vortex</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-render="ascii">ASCII</button>
+  </div>
+</section>
+
+<!-- ABOUT -->
+<section id="about" class="about">
+  <hgroup class="heading">
+    <p class="heading_label">01 — About</p>
+    <h2 class="heading_title">GPU Fluid Simulation</h2>
+  </hgroup>
+
+  <div class="about_grid">
+    <div>
+      <p>流体の支配方程式であるナビエ・ストークス方程式をGPU上で解くリアルタイムシミュレーションです。速度・圧力・染料の各フィールドをテクスチャとして保持し、2枚1組のピンポンFBOで読み書きを交互に入れ替えながら毎フレーム更新します。移流はセミラグランジュ法、非圧縮条件はヤコビ反復による圧力投影で満たしています。</p>
+    </div>
+    <div>
+      <p>ポインタの動きが外力として速度場に注入され、軌跡に沿ってインクが押し流されます。数値拡散で失われる細かな渦は渦度強制（Vorticity Confinement）で復元。Ink・Smoke・Vortexは減衰率・渦度・浮力のパラメータプリセットで、テーマ切替時は合成式そのものが加算合成（闇に光る）と減法混色（紙のインク）に切り替わります。ASCIIトグルは最終の表示パスだけを差し替え、染料濃度をセル単位に量子化してグリフアトラスから文字を選ぶ端末風レンダリングになります。</p>
+    </div>
+  </div>
+
+  <div>
+    <p class="about_stack-label">Tech Stack</p>
+    <div class="about_tags">
+      <span class="about_tag">Three.js</span>
+      <span class="about_tag">GLSL</span>
+      <span class="about_tag">Navier-Stokes</span>
+      <span class="about_tag">Ping-Pong FBO</span>
+      <span class="about_tag">WebGL2</span>
+      <span class="about_tag">Glyph Atlas</span>
+    </div>
+  </div>
+
+  <div class="about_back">
+    <a href="#">
+      <span class="arrow">→</span>
+      Back to Top
+    </a>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <span>© 2026</span>
+  <span>Experimental Lab</span>
+</footer>
+
+<!-- Theme toggle (non-module, runs immediately) -->
+<script src="js/theme-toggle.js"></script>
+
+<!-- Three.js (ES module import map) -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ══════════════════════════════════════════════════════════════
+// GPU Fluid Simulation — Stable Fluids (Jos Stam) 方式
+//
+// 毎フレームのパス構成:
+//   curl → vorticity → (buoyancy) → divergence → clear(pressure decay)
+//   → pressure jacobi ×N → gradient subtract → advect velocity
+//   → advect dye → display / ascii
+//
+// velocity / pressure は低解像度シムグリッド、dye は高解像度。
+// すべて HalfFloat の WebGLRenderTarget をピンポンで運用する。
+// ══════════════════════════════════════════════════════════════
+
+const canvas = document.getElementById('hero-canvas');
+const hero = document.querySelector('.hero');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+
+// ── Presets（減衰率・渦度・浮力のパラメータセット） ──
+const PRESETS = {
+  ink: {
+    DENSITY_DISSIPATION: 0.9,   // 染料の減衰（大きいほど早く消える）
+    VELOCITY_DISSIPATION: 0.25, // 速度場の減衰
+    PRESSURE: 0.8,              // 前フレーム圧力の持ち越し係数
+    CURL: 12,                   // 渦度強制の強さ
+    SPLAT_RADIUS: 0.25,         // 注入スポットの半径
+    SPLAT_FORCE: 6000,          // ポインタ移動 → 外力の変換係数
+    BUOYANCY: 0,                // 浮力（染料密度に比例して上昇）
+    HUE: [0, 1],                // 色相の抽選範囲
+    SAT: 1.0,                   // 彩度
+    INTENSITY: 0.18,            // 1スプラットあたりの染料濃度
+  },
+  smoke: {
+    DENSITY_DISSIPATION: 1.6,
+    VELOCITY_DISSIPATION: 0.06,
+    PRESSURE: 0.75,
+    CURL: 38,
+    SPLAT_RADIUS: 0.35,
+    SPLAT_FORCE: 4200,
+    BUOYANCY: 22,
+    HUE: [0.55, 0.7],
+    SAT: 0.35,
+    INTENSITY: 0.22,
+  },
+  vortex: {
+    DENSITY_DISSIPATION: 0.45,
+    VELOCITY_DISSIPATION: 0.02,
+    PRESSURE: 0.9,
+    CURL: 55,
+    SPLAT_RADIUS: 0.18,
+    SPLAT_FORCE: 7500,
+    BUOYANCY: 0,
+    HUE: [0, 1],
+    SAT: 0.9,
+    INTENSITY: 0.14,
+  },
+};
+
+const config = {
+  SIM_RESOLUTION: isCoarsePointer ? 112 : 144,
+  DYE_RESOLUTION: isCoarsePointer ? 512 : 1024,
+  PRESSURE_ITERATIONS: 20,
+};
+Object.assign(config, PRESETS.ink);
+
+// ── Theme（sRGB生値。THREE.Color のカラーマネジメント変換を避けるため直接指定） ──
+const THEME = {
+  dark:  { bg: [0.0392, 0.0392, 0.0392], mode: 0.0 }, // #0a0a0a — 加算合成
+  light: { bg: [0.9569, 0.9569, 0.9412], mode: 1.0 }, // #f4f4f0 — 減法混色
+};
+
+// ── ASCII 表示（グリフアトラス + セル量子化） ──
+// CHARS は疎→密の順。3d-typography と同様に全印字文字セットへの差し替えも可
+const ASCII = {
+  CHARS: ' .,:;i1tfLCG08@',
+  CELL: 12,        // セル1辺（CSS px）
+  ATLAS_CELL: 64,  // アトラス上のグリフ描画解像度（px）
+};
+
+// ══════════════════════════════════════════════════════════════
+// Shaders
+// ══════════════════════════════════════════════════════════════
+
+// フルスクリーンクアッドを素通し（クリップ空間直書きなので行列不要）
+const baseVertexShader = `
+  varying vec2 vUv;
+
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+// 上下左右の近傍UVを頂点側で先計算（ポアソン系パス用）
+const neighborVertexShader = `
+  varying vec2 vUv;
+  varying vec2 vL;
+  varying vec2 vR;
+  varying vec2 vT;
+  varying vec2 vB;
+  uniform vec2 uTexelSize;
+
+  void main() {
+    vUv = uv;
+    vL = vUv - vec2(uTexelSize.x, 0.0);
+    vR = vUv + vec2(uTexelSize.x, 0.0);
+    vT = vUv + vec2(0.0, uTexelSize.y);
+    vB = vUv - vec2(0.0, uTexelSize.y);
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+// 移流（セミラグランジュ法）: 速度を逆向きに辿って値を運ぶ
+const advectionShader = `
+  varying vec2 vUv;
+  uniform sampler2D uVelocity;
+  uniform sampler2D uSource;
+  uniform vec2 uTexelSize;
+  uniform float uDt;
+  uniform float uDissipation;
+
+  void main() {
+    vec2 coord = vUv - uDt * texture2D(uVelocity, vUv).xy * uTexelSize;
+    vec4 result = texture2D(uSource, coord);
+    float decay = 1.0 + uDissipation * uDt;
+    gl_FragColor = result / decay;
+  }
+`;
+
+// ガウス状スプラット: 速度場には外力、染料場には色を注入
+const splatShader = `
+  varying vec2 vUv;
+  uniform sampler2D uTarget;
+  uniform float uAspectRatio;
+  uniform vec3 uColor;
+  uniform vec2 uPoint;
+  uniform float uRadius;
+
+  void main() {
+    vec2 p = vUv - uPoint.xy;
+    p.x *= uAspectRatio;
+    vec3 splat = exp(-dot(p, p) / uRadius) * uColor;
+    vec3 base = texture2D(uTarget, vUv).xyz;
+    gl_FragColor = vec4(base + splat, 1.0);
+  }
+`;
+
+// 浮力: 染料密度に比例した上向きの力（Smoke プリセット用）
+const buoyancyShader = `
+  varying vec2 vUv;
+  uniform sampler2D uVelocity;
+  uniform sampler2D uDye;
+  uniform float uBuoyancy;
+  uniform float uDt;
+
+  void main() {
+    vec2 velocity = texture2D(uVelocity, vUv).xy;
+    vec3 dye = texture2D(uDye, vUv).rgb;
+    float density = clamp(max(dye.r, max(dye.g, dye.b)), 0.0, 1.0);
+    velocity.y += uBuoyancy * density * uDt;
+    gl_FragColor = vec4(velocity, 0.0, 1.0);
+  }
+`;
+
+// 渦度（速度場の回転成分）を計算
+const curlShader = `
+  varying vec2 vUv;
+  varying vec2 vL;
+  varying vec2 vR;
+  varying vec2 vT;
+  varying vec2 vB;
+  uniform sampler2D uVelocity;
+
+  void main() {
+    float L = texture2D(uVelocity, vL).y;
+    float R = texture2D(uVelocity, vR).y;
+    float T = texture2D(uVelocity, vT).x;
+    float B = texture2D(uVelocity, vB).x;
+    float vorticity = R - L - T + B;
+    gl_FragColor = vec4(0.5 * vorticity, 0.0, 0.0, 1.0);
+  }
+`;
+
+// 渦度強制: 数値拡散で失われた細かな渦を復元する
+const vorticityShader = `
+  varying vec2 vUv;
+  varying vec2 vL;
+  varying vec2 vR;
+  varying vec2 vT;
+  varying vec2 vB;
+  uniform sampler2D uVelocity;
+  uniform sampler2D uCurl;
+  uniform float uCurlStrength;
+  uniform float uDt;
+
+  void main() {
+    float L = texture2D(uCurl, vL).x;
+    float R = texture2D(uCurl, vR).x;
+    float T = texture2D(uCurl, vT).x;
+    float B = texture2D(uCurl, vB).x;
+    float C = texture2D(uCurl, vUv).x;
+
+    vec2 force = 0.5 * vec2(abs(T) - abs(B), abs(R) - abs(L));
+    force /= length(force) + 0.0001;
+    force *= uCurlStrength * C;
+    force.y *= -1.0;
+
+    vec2 velocity = texture2D(uVelocity, vUv).xy;
+    velocity += force * uDt;
+    velocity = min(max(velocity, -1000.0), 1000.0);
+    gl_FragColor = vec4(velocity, 0.0, 1.0);
+  }
+`;
+
+// 発散（圧力ポアソン方程式の右辺）。境界は法線速度を反転して閉境界を近似
+const divergenceShader = `
+  varying vec2 vUv;
+  varying vec2 vL;
+  varying vec2 vR;
+  varying vec2 vT;
+  varying vec2 vB;
+  uniform sampler2D uVelocity;
+
+  void main() {
+    float L = texture2D(uVelocity, vL).x;
+    float R = texture2D(uVelocity, vR).x;
+    float T = texture2D(uVelocity, vT).y;
+    float B = texture2D(uVelocity, vB).y;
+
+    vec2 C = texture2D(uVelocity, vUv).xy;
+    if (vL.x < 0.0) { L = -C.x; }
+    if (vR.x > 1.0) { R = -C.x; }
+    if (vT.y > 1.0) { T = -C.y; }
+    if (vB.y < 0.0) { B = -C.y; }
+
+    float div = 0.5 * (R - L + T - B);
+    gl_FragColor = vec4(div, 0.0, 0.0, 1.0);
+  }
+`;
+
+// 前フレームの圧力を減衰させて反復の初期値にする
+const clearShader = `
+  varying vec2 vUv;
+  uniform sampler2D uTexture;
+  uniform float uValue;
+
+  void main() {
+    gl_FragColor = uValue * texture2D(uTexture, vUv);
+  }
+`;
+
+// 圧力ポアソン方程式のヤコビ反復（1回分）
+const pressureShader = `
+  varying vec2 vUv;
+  varying vec2 vL;
+  varying vec2 vR;
+  varying vec2 vT;
+  varying vec2 vB;
+  uniform sampler2D uPressure;
+  uniform sampler2D uDivergence;
+
+  void main() {
+    float L = texture2D(uPressure, vL).x;
+    float R = texture2D(uPressure, vR).x;
+    float T = texture2D(uPressure, vT).x;
+    float B = texture2D(uPressure, vB).x;
+    float divergence = texture2D(uDivergence, vUv).x;
+    float pressure = (L + R + B + T - divergence) * 0.25;
+    gl_FragColor = vec4(pressure, 0.0, 0.0, 1.0);
+  }
+`;
+
+// 圧力勾配を差し引き、速度場を非圧縮（発散ゼロ）にする
+const gradientSubtractShader = `
+  varying vec2 vUv;
+  varying vec2 vL;
+  varying vec2 vR;
+  varying vec2 vT;
+  varying vec2 vB;
+  uniform sampler2D uPressure;
+  uniform sampler2D uVelocity;
+
+  void main() {
+    float L = texture2D(uPressure, vL).x;
+    float R = texture2D(uPressure, vR).x;
+    float T = texture2D(uPressure, vT).x;
+    float B = texture2D(uPressure, vB).x;
+    vec2 velocity = texture2D(uVelocity, vUv).xy;
+    velocity.xy -= vec2(R - L, T - B);
+    gl_FragColor = vec4(velocity, 0.0, 1.0);
+  }
+`;
+
+// FBOリサイズ時のコピー用パススルー
+const copyShader = `
+  varying vec2 vUv;
+  uniform sampler2D uTexture;
+
+  void main() {
+    gl_FragColor = texture2D(uTexture, vUv);
+  }
+`;
+
+// 表示合成: dark = 加算（闇に光る）/ light = 減法混色（紙のインク）
+// 染料の勾配から法線を推定した疑似シェーディングで立体感を付与
+const displayShader = `
+  varying vec2 vUv;
+  varying vec2 vL;
+  varying vec2 vR;
+  varying vec2 vT;
+  varying vec2 vB;
+  uniform sampler2D uTexture;
+  uniform vec2 uTexelSize;
+  uniform vec3 uBg;
+  uniform float uThemeMode;
+
+  void main() {
+    vec3 c = texture2D(uTexture, vUv).rgb;
+
+    vec3 lc = texture2D(uTexture, vL).rgb;
+    vec3 rc = texture2D(uTexture, vR).rgb;
+    vec3 tc = texture2D(uTexture, vT).rgb;
+    vec3 bc = texture2D(uTexture, vB).rgb;
+    float dx = length(rc) - length(lc);
+    float dy = length(tc) - length(bc);
+    vec3 n = normalize(vec3(dx, dy, length(uTexelSize)));
+    float diffuse = clamp(dot(n, vec3(0.0, 0.0, 1.0)) + 0.7, 0.7, 1.0);
+
+    vec3 outColor;
+    if (uThemeMode < 0.5) {
+      outColor = uBg + c * diffuse;
+    } else {
+      float d = max(c.r, max(c.g, c.b));
+      vec3 tint = d > 0.0001 ? c / d : vec3(1.0);
+      float density = clamp(d, 0.0, 1.0);
+      outColor = uBg * mix(vec3(1.0), tint, density);
+      outColor *= mix(1.0, diffuse, density * 0.6);
+    }
+    gl_FragColor = vec4(outColor, 1.0);
+  }
+`;
+
+// ASCII 表示: 画面をセルに量子化し、染料濃度に応じてグリフアトラスから
+// 文字を選んで置き換える。合成の考え方は display と同じ（dark=加算 / light=減法混色）
+const asciiShader = `
+  varying vec2 vUv;
+  uniform sampler2D uTexture;   // 染料フィールド
+  uniform sampler2D uGlyphs;    // 横一列のグリフアトラス
+  uniform vec2 uResolution;     // 描画バッファの物理px
+  uniform float uCellSize;      // セル1辺の物理px
+  uniform float uGlyphCount;
+  uniform vec3 uBg;
+  uniform float uThemeMode;
+
+  void main() {
+    vec2 grid = uResolution / uCellSize;
+    vec2 cell = floor(vUv * grid);
+    vec2 cellUv = (cell + 0.5) / grid;
+
+    // セル中央の染料をフラットにサンプル
+    vec3 c = texture2D(uTexture, cellUv).rgb;
+    float d = max(c.r, max(c.g, c.b));
+
+    // HDR気味の濃度をソフトに0-1へ圧縮してからグリフ段階に量子化
+    float t = 1.0 - exp(-d * 1.8);
+    float idx = floor(t * (uGlyphCount - 1.0) + 0.5);
+
+    // セル内ローカルUVでアトラスの該当グリフを参照
+    vec2 local = fract(vUv * grid);
+    float glyph = texture2D(uGlyphs, vec2((idx + local.x) / uGlyphCount, local.y)).r;
+
+    vec3 tint = d > 0.0001 ? c / d : vec3(1.0);
+    vec3 outColor;
+    if (uThemeMode < 0.5) {
+      outColor = uBg + tint * glyph * (0.35 + 0.65 * t);
+    } else {
+      outColor = uBg * mix(vec3(1.0), tint, glyph * (0.45 + 0.55 * t));
+    }
+    gl_FragColor = vec4(outColor, 1.0);
+  }
+`;
+
+// ══════════════════════════════════════════════════════════════
+// Main
+// ══════════════════════════════════════════════════════════════
+
+function main() {
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: false,
+      alpha: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'high-performance',
+    });
+  } catch (err) {
+    console.warn('WebGL の初期化に失敗しました:', err);
+    return;
+  }
+
+  // 浮動小数点テクスチャへの描画サポートを確認
+  const gl = renderer.getContext();
+  const floatRenderable =
+    gl.getExtension('EXT_color_buffer_float') ||
+    gl.getExtension('EXT_color_buffer_half_float');
+  if (!floatRenderable) {
+    console.warn('このデバイスは浮動小数点レンダーターゲットに未対応のため、流体シミュレーションを起動できません。');
+    return;
+  }
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight), false);
+  renderer.autoClear = false;
+
+  // ── フルスクリーンクアッド（全パス共用） ──
+  const blitScene = new THREE.Scene();
+  const blitCamera = new THREE.Camera();
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null);
+  quad.frustumCulled = false;
+  blitScene.add(quad);
+
+  function blit(material, target) {
+    quad.material = material;
+    renderer.setRenderTarget(target);
+    renderer.render(blitScene, blitCamera);
+  }
+
+  // ── Materials ──
+  function createMaterial(fragmentShader, uniforms, useNeighbors) {
+    return new THREE.ShaderMaterial({
+      vertexShader: useNeighbors ? neighborVertexShader : baseVertexShader,
+      fragmentShader: fragmentShader,
+      uniforms: uniforms,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.NoBlending,
+    });
+  }
+
+  const advectionMaterial = createMaterial(advectionShader, {
+    uVelocity: { value: null },
+    uSource: { value: null },
+    uTexelSize: { value: new THREE.Vector2() },
+    uDt: { value: 0 },
+    uDissipation: { value: 1 },
+  }, false);
+
+  const splatMaterial = createMaterial(splatShader, {
+    uTarget: { value: null },
+    uAspectRatio: { value: 1 },
+    uColor: { value: new THREE.Vector3() },
+    uPoint: { value: new THREE.Vector2() },
+    uRadius: { value: 0.0025 },
+  }, false);
+
+  const buoyancyMaterial = createMaterial(buoyancyShader, {
+    uVelocity: { value: null },
+    uDye: { value: null },
+    uBuoyancy: { value: 0 },
+    uDt: { value: 0 },
+  }, false);
+
+  const curlMaterial = createMaterial(curlShader, {
+    uVelocity: { value: null },
+    uTexelSize: { value: new THREE.Vector2() },
+  }, true);
+
+  const vorticityMaterial = createMaterial(vorticityShader, {
+    uVelocity: { value: null },
+    uCurl: { value: null },
+    uCurlStrength: { value: 0 },
+    uDt: { value: 0 },
+    uTexelSize: { value: new THREE.Vector2() },
+  }, true);
+
+  const divergenceMaterial = createMaterial(divergenceShader, {
+    uVelocity: { value: null },
+    uTexelSize: { value: new THREE.Vector2() },
+  }, true);
+
+  const clearMaterial = createMaterial(clearShader, {
+    uTexture: { value: null },
+    uValue: { value: 0.8 },
+  }, false);
+
+  const pressureMaterial = createMaterial(pressureShader, {
+    uPressure: { value: null },
+    uDivergence: { value: null },
+    uTexelSize: { value: new THREE.Vector2() },
+  }, true);
+
+  const gradientMaterial = createMaterial(gradientSubtractShader, {
+    uPressure: { value: null },
+    uVelocity: { value: null },
+    uTexelSize: { value: new THREE.Vector2() },
+  }, true);
+
+  const copyMaterial = createMaterial(copyShader, {
+    uTexture: { value: null },
+  }, false);
+
+  const displayMaterial = createMaterial(displayShader, {
+    uTexture: { value: null },
+    uTexelSize: { value: new THREE.Vector2() },
+    uBg: { value: new THREE.Vector3(THEME.dark.bg[0], THEME.dark.bg[1], THEME.dark.bg[2]) },
+    uThemeMode: { value: THEME.dark.mode },
+  }, true);
+
+  const asciiMaterial = createMaterial(asciiShader, {
+    uTexture: { value: null },
+    uGlyphs: { value: null },
+    uResolution: { value: new THREE.Vector2() },
+    uCellSize: { value: ASCII.CELL },
+    uGlyphCount: { value: ASCII.CHARS.length },
+    uBg: { value: new THREE.Vector3(THEME.dark.bg[0], THEME.dark.bg[1], THEME.dark.bg[2]) },
+    uThemeMode: { value: THEME.dark.mode },
+  }, false);
+
+  // ── ASCII グリフアトラス（Canvas2D で横一列に白グリフを描画） ──
+  const atlasCanvas = document.createElement('canvas');
+  const glyphTexture = new THREE.CanvasTexture(atlasCanvas);
+  glyphTexture.minFilter = THREE.LinearFilter;
+  glyphTexture.magFilter = THREE.LinearFilter;
+  glyphTexture.generateMipmaps = false;
+  glyphTexture.wrapS = THREE.ClampToEdgeWrapping;
+  glyphTexture.wrapT = THREE.ClampToEdgeWrapping;
+  asciiMaterial.uniforms.uGlyphs.value = glyphTexture;
+
+  function buildGlyphAtlas() {
+    const cell = ASCII.ATLAS_CELL;
+    atlasCanvas.width = cell * ASCII.CHARS.length;
+    atlasCanvas.height = cell;
+    const ctx = atlasCanvas.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, atlasCanvas.width, atlasCanvas.height);
+    ctx.fillStyle = '#fff';
+    ctx.font = '700 ' + Math.round(cell * 0.82) + 'px "Space Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < ASCII.CHARS.length; i++) {
+      ctx.fillText(ASCII.CHARS[i], i * cell + cell / 2, cell * 0.54);
+    }
+    glyphTexture.needsUpdate = true;
+  }
+  buildGlyphAtlas();
+  // Web フォント読込後に Space Mono で描き直す（初回はフォールバック等幅で仮描画）
+  if (document.fonts && document.fonts.load) {
+    document.fonts.load('700 ' + ASCII.ATLAS_CELL + 'px "Space Mono"').then(buildGlyphAtlas).catch(() => {});
+  }
+
+  // ── FBOs（ピンポン） ──
+  let velocity = null;
+  let dye = null;
+  let pressureFBO = null;
+  let divergenceFBO = null;
+  let curlFBO = null;
+
+  function createFBO(w, h) {
+    const target = new THREE.WebGLRenderTarget(w, h, {
+      type: THREE.HalfFloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      wrapS: THREE.ClampToEdgeWrapping,
+      wrapT: THREE.ClampToEdgeWrapping,
+      depthBuffer: false,
+      stencilBuffer: false,
+    });
+    target.texture.generateMipmaps = false;
+    return target;
+  }
+
+  function createDoubleFBO(w, h) {
+    return {
+      read: createFBO(w, h),
+      write: createFBO(w, h),
+      swap: function () {
+        const tmp = this.read;
+        this.read = this.write;
+        this.write = tmp;
+      },
+    };
+  }
+
+  // 内容をコピーしてからリサイズ（リサイズしても流体が消えない）
+  function resizeDoubleFBO(fbo, w, h) {
+    const next = createDoubleFBO(w, h);
+    copyMaterial.uniforms.uTexture.value = fbo.read.texture;
+    blit(copyMaterial, next.read);
+    fbo.read.dispose();
+    fbo.write.dispose();
+    return next;
+  }
+
+  // 画面アスペクト比に沿ったグリッド解像度を返す
+  function getResolution(base) {
+    const w = renderer.domElement.width;
+    const h = renderer.domElement.height;
+    let aspect = w / h;
+    if (aspect < 1) aspect = 1 / aspect;
+    const min = Math.round(base);
+    const max = Math.round(base * aspect);
+    return w > h ? { width: max, height: min } : { width: min, height: max };
+  }
+
+  function initFramebuffers() {
+    const simSize = getResolution(config.SIM_RESOLUTION);
+    const dyeSize = getResolution(config.DYE_RESOLUTION);
+
+    if (velocity === null) {
+      velocity = createDoubleFBO(simSize.width, simSize.height);
+      dye = createDoubleFBO(dyeSize.width, dyeSize.height);
+    } else {
+      velocity = resizeDoubleFBO(velocity, simSize.width, simSize.height);
+      dye = resizeDoubleFBO(dye, dyeSize.width, dyeSize.height);
+    }
+
+    if (pressureFBO !== null) {
+      pressureFBO.read.dispose();
+      pressureFBO.write.dispose();
+    }
+    if (divergenceFBO !== null) divergenceFBO.dispose();
+    if (curlFBO !== null) curlFBO.dispose();
+    pressureFBO = createDoubleFBO(simSize.width, simSize.height);
+    divergenceFBO = createFBO(simSize.width, simSize.height);
+    curlFBO = createFBO(simSize.width, simSize.height);
+
+    // 近傍サンプリング用テクセルサイズを各マテリアルへ
+    const sx = 1 / simSize.width;
+    const sy = 1 / simSize.height;
+    advectionMaterial.uniforms.uTexelSize.value.set(sx, sy);
+    curlMaterial.uniforms.uTexelSize.value.set(sx, sy);
+    vorticityMaterial.uniforms.uTexelSize.value.set(sx, sy);
+    divergenceMaterial.uniforms.uTexelSize.value.set(sx, sy);
+    pressureMaterial.uniforms.uTexelSize.value.set(sx, sy);
+    gradientMaterial.uniforms.uTexelSize.value.set(sx, sy);
+    displayMaterial.uniforms.uTexelSize.value.set(1 / dyeSize.width, 1 / dyeSize.height);
+
+    // ASCII 表示のセルグリッド（デバイスpx基準。dpr変化にも追従）
+    asciiMaterial.uniforms.uResolution.value.set(renderer.domElement.width, renderer.domElement.height);
+    asciiMaterial.uniforms.uCellSize.value = ASCII.CELL * renderer.getPixelRatio();
+  }
+
+  // ── Splat ──
+  function correctRadius(radius) {
+    const aspect = canvas.width / canvas.height;
+    if (aspect > 1) radius *= aspect;
+    return radius;
+  }
+
+  function splat(x, y, dx, dy, color) {
+    splatMaterial.uniforms.uAspectRatio.value = canvas.width / canvas.height;
+    splatMaterial.uniforms.uPoint.value.set(x, y);
+    splatMaterial.uniforms.uRadius.value = correctRadius(config.SPLAT_RADIUS / 100);
+
+    splatMaterial.uniforms.uTarget.value = velocity.read.texture;
+    splatMaterial.uniforms.uColor.value.set(dx, dy, 0);
+    blit(splatMaterial, velocity.write);
+    velocity.swap();
+
+    splatMaterial.uniforms.uTarget.value = dye.read.texture;
+    splatMaterial.uniforms.uColor.value.set(color.r, color.g, color.b);
+    blit(splatMaterial, dye.write);
+    dye.swap();
+  }
+
+  function HSVtoRGB(h, s, v) {
+    const i = Math.floor(h * 6);
+    const f = h * 6 - i;
+    const p = v * (1 - s);
+    const q = v * (1 - f * s);
+    const t = v * (1 - (1 - f) * s);
+    switch (i % 6) {
+      case 0: return { r: v, g: t, b: p };
+      case 1: return { r: q, g: v, b: p };
+      case 2: return { r: p, g: v, b: t };
+      case 3: return { r: p, g: q, b: v };
+      case 4: return { r: t, g: p, b: v };
+      default: return { r: v, g: p, b: q };
+    }
+  }
+
+  function generateColor(intensityScale) {
+    const scale = intensityScale === undefined ? 1 : intensityScale;
+    const hue = config.HUE[0] + Math.random() * (config.HUE[1] - config.HUE[0]);
+    const c = HSVtoRGB(hue % 1, config.SAT, 1.0);
+    const k = config.INTENSITY * scale;
+    return { r: c.r * k, g: c.g * k, b: c.b * k };
+  }
+
+  function multipleSplats(amount) {
+    for (let i = 0; i < amount; i++) {
+      const color = generateColor(10);
+      const x = Math.random();
+      const y = Math.random();
+      const dx = 1000 * (Math.random() - 0.5);
+      const dy = 1000 * (Math.random() - 0.5);
+      splat(x, y, dx, dy, color);
+    }
+  }
+
+  // ── Simulation step ──
+  function step(dt) {
+    // 渦度計算 → 渦度強制
+    curlMaterial.uniforms.uVelocity.value = velocity.read.texture;
+    blit(curlMaterial, curlFBO);
+
+    vorticityMaterial.uniforms.uVelocity.value = velocity.read.texture;
+    vorticityMaterial.uniforms.uCurl.value = curlFBO.texture;
+    vorticityMaterial.uniforms.uCurlStrength.value = config.CURL;
+    vorticityMaterial.uniforms.uDt.value = dt;
+    blit(vorticityMaterial, velocity.write);
+    velocity.swap();
+
+    // 浮力（Smoke プリセットのみ）
+    if (config.BUOYANCY > 0) {
+      buoyancyMaterial.uniforms.uVelocity.value = velocity.read.texture;
+      buoyancyMaterial.uniforms.uDye.value = dye.read.texture;
+      buoyancyMaterial.uniforms.uBuoyancy.value = config.BUOYANCY;
+      buoyancyMaterial.uniforms.uDt.value = dt;
+      blit(buoyancyMaterial, velocity.write);
+      velocity.swap();
+    }
+
+    // 発散 → 圧力反復 → 勾配減算（圧力投影）
+    divergenceMaterial.uniforms.uVelocity.value = velocity.read.texture;
+    blit(divergenceMaterial, divergenceFBO);
+
+    clearMaterial.uniforms.uTexture.value = pressureFBO.read.texture;
+    clearMaterial.uniforms.uValue.value = config.PRESSURE;
+    blit(clearMaterial, pressureFBO.write);
+    pressureFBO.swap();
+
+    pressureMaterial.uniforms.uDivergence.value = divergenceFBO.texture;
+    for (let i = 0; i < config.PRESSURE_ITERATIONS; i++) {
+      pressureMaterial.uniforms.uPressure.value = pressureFBO.read.texture;
+      blit(pressureMaterial, pressureFBO.write);
+      pressureFBO.swap();
+    }
+
+    gradientMaterial.uniforms.uPressure.value = pressureFBO.read.texture;
+    gradientMaterial.uniforms.uVelocity.value = velocity.read.texture;
+    blit(gradientMaterial, velocity.write);
+    velocity.swap();
+
+    // 移流: 速度場 → 速度場自身、速度場 → 染料
+    advectionMaterial.uniforms.uDt.value = dt;
+    advectionMaterial.uniforms.uVelocity.value = velocity.read.texture;
+    advectionMaterial.uniforms.uSource.value = velocity.read.texture;
+    advectionMaterial.uniforms.uDissipation.value = config.VELOCITY_DISSIPATION;
+    blit(advectionMaterial, velocity.write);
+    velocity.swap();
+
+    advectionMaterial.uniforms.uVelocity.value = velocity.read.texture;
+    advectionMaterial.uniforms.uSource.value = dye.read.texture;
+    advectionMaterial.uniforms.uDissipation.value = config.DENSITY_DISSIPATION;
+    blit(advectionMaterial, dye.write);
+    dye.swap();
+  }
+
+  // ── Pointer interaction ──
+  const pointers = new Map();
+  let lastInteraction = performance.now();
+  let lastAutoSplat = 0;
+
+  function pointerPosition(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) / rect.width,
+      y: 1 - (e.clientY - rect.top) / rect.height,
+    };
+  }
+
+  hero.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button, a')) return;
+    const pos = pointerPosition(e);
+    pointers.set(e.pointerId, {
+      x: pos.x,
+      y: pos.y,
+      color: generateColor(),
+      colorTime: performance.now(),
+    });
+    lastInteraction = performance.now();
+    splat(pos.x, pos.y, 0, 0, generateColor(4));
+  });
+
+  hero.addEventListener('pointermove', (e) => {
+    const pos = pointerPosition(e);
+    if (pos.x < 0 || pos.x > 1 || pos.y < 0 || pos.y > 1) return;
+
+    let p = pointers.get(e.pointerId);
+    if (!p) {
+      // ホバー開始点。デルタが取れないので登録だけして次回から描く
+      pointers.set(e.pointerId, {
+        x: pos.x,
+        y: pos.y,
+        color: generateColor(),
+        colorTime: performance.now(),
+      });
+      return;
+    }
+
+    const now = performance.now();
+    if (now - p.colorTime > 1500) {
+      p.color = generateColor();
+      p.colorTime = now;
+    }
+
+    const aspect = canvas.width / canvas.height;
+    let dx = (pos.x - p.x) * config.SPLAT_FORCE;
+    let dy = (pos.y - p.y) * config.SPLAT_FORCE;
+    if (aspect < 1) dx *= aspect;
+    else dy /= aspect;
+
+    if (dx !== 0 || dy !== 0) {
+      splat(pos.x, pos.y, dx, dy, p.color);
+      lastInteraction = now;
+    }
+    p.x = pos.x;
+    p.y = pos.y;
+  });
+
+  hero.addEventListener('pointerup', (e) => pointers.delete(e.pointerId));
+  hero.addEventListener('pointercancel', (e) => pointers.delete(e.pointerId));
+  hero.addEventListener('pointerleave', (e) => pointers.delete(e.pointerId));
+
+  // ── Presets（data-exp を持つボタンのみ。ASCII トグルは対象外） ──
+  const presetButtons = document.querySelectorAll('.hero_exp-btn[data-exp]');
+  presetButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      presetButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      Object.assign(config, PRESETS[btn.dataset.exp]);
+      if (!reducedMotion) multipleSplats(3);
+    });
+  });
+
+  // ── ASCII 表示トグル（プリセットとは独立に on/off） ──
+  let asciiEnabled = false;
+  const asciiButton = document.querySelector('.hero_exp-btn[data-render="ascii"]');
+  if (asciiButton) {
+    asciiButton.addEventListener('click', () => {
+      asciiEnabled = !asciiEnabled;
+      asciiButton.setAttribute('aria-pressed', String(asciiEnabled));
+    });
+  }
+
+  // ── Theme ──
+  function applyTheme(name) {
+    const t = THEME[name] || THEME.dark;
+    displayMaterial.uniforms.uBg.value.set(t.bg[0], t.bg[1], t.bg[2]);
+    displayMaterial.uniforms.uThemeMode.value = t.mode;
+    asciiMaterial.uniforms.uBg.value.set(t.bg[0], t.bg[1], t.bg[2]);
+    asciiMaterial.uniforms.uThemeMode.value = t.mode;
+  }
+  applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
+  window.addEventListener('themechange', (e) => applyTheme(e.detail.theme));
+
+  // ── Resize ──
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      renderer.setSize(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight), false);
+      initFramebuffers();
+    }, 150);
+  });
+
+  // ── Boot ──
+  initFramebuffers();
+
+  if (reducedMotion) {
+    // 動きを抑えた静的な初期状態（染料のみ、外力なし）
+    splat(0.35, 0.5, 0, 0, generateColor(8));
+    splat(0.65, 0.45, 0, 0, generateColor(8));
+  } else {
+    multipleSplats(Math.floor(Math.random() * 3) + 4);
+  }
+
+  let lastTime = performance.now();
+  function animate() {
+    requestAnimationFrame(animate);
+
+    const now = performance.now();
+    const dt = Math.min((now - lastTime) / 1000, 1 / 30);
+    lastTime = now;
+
+    // 5秒間操作がなければ、控えめな自動スプラットで動きを保つ
+    if (!reducedMotion && now - lastInteraction > 5000 && now - lastAutoSplat > 2200) {
+      lastAutoSplat = now;
+      splat(
+        0.15 + Math.random() * 0.7,
+        0.2 + Math.random() * 0.6,
+        (Math.random() - 0.5) * 600,
+        (Math.random() - 0.5) * 600,
+        generateColor(3)
+      );
+    }
+
+    step(dt);
+
+    const outMaterial = asciiEnabled ? asciiMaterial : displayMaterial;
+    outMaterial.uniforms.uTexture.value = dye.read.texture;
+    blit(outMaterial, null);
+  }
+  animate();
+}
+
+main();
+</script>
+</body>
+</html>

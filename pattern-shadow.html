@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pattern Shadow — Creative Playground</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+JP:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- FIXED HEADER -->
+<header id="top" class="header">
+  <div class="header_brand">
+    <div class="header_dot"></div>
+    <span class="header_label">Lab / Experiment</span>
+    <a href="index.html" class="header_back">Index</a>
+  </div>
+
+  <button id="theme-toggle" class="header_theme-toggle" type="button" aria-label="ライトモードに切り替え">
+    <!-- Sun icon (light mode active → show this) -->
+    <svg class="header_theme-icon js-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true">
+      <circle cx="12" cy="12" r="5"/>
+      <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+    </svg>
+    <!-- Moon icon (dark mode active → show this) -->
+    <svg class="header_theme-icon js-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+    </svg>
+    <span class="js-theme-label">Light</span>
+  </button>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+  <canvas id="hero-canvas" class="hero_canvas"></canvas>
+  <div class="hero_grid-overlay"></div>
+
+  <div class="hero_title">
+    <h1>Pattern Shadow</h1>
+    <p>Density-Sampled Drop Shadows</p>
+  </div>
+
+  <a href="#about" class="hero_scroll">
+    <span>Scroll</span>
+    <svg class="hero_scroll-arrow" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M1 1l5 5 5-5"/>
+    </svg>
+  </a>
+
+  <div class="hero_experiments">
+    <button class="hero_exp-btn" aria-pressed="true"  data-exp="halftone">Halftone</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="dot">Dot</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="ascii">ASCII</button>
+  </div>
+</section>
+
+<!-- ABOUT -->
+<section id="about" class="about">
+  <hgroup class="heading">
+    <p class="heading_label">01 — About</p>
+    <h2 class="heading_title">Shadow as Pattern</h2>
+  </hgroup>
+
+  <div class="about_grid">
+    <div>
+      <p>ドロップシャドウを「ぼかしたマスク」として一度だけ生成し、グリッド走査でパターンに変換する実験です。テキストの複製をセル解像度の小さなオフスクリーンに描き、縮小→拡大のバウンスで擬似ブラーをかけて getImageData を1回読む。各セルのアルファ値が「その位置の影の濃さ」になるので、あとは濃度→表現の変換器を通すだけ。Halftoneは濃度∝ドット半径（縁で網点が痩せる印刷のシャドウ）、Dotは閾値判定の均一ビットマップ、ASCIIは濃度ランプからのグリフ選択です。</p>
+    </div>
+    <div>
+      <p>変換結果は静的な配列なので、描画は毎フレームでも軽く、再サンプリングはテキスト・プリセット・リサイズ時だけ。影がデータになったことで本体と独立に動かせます——ポインタは光源として振る舞い、影は反対側へ逃げて伸び縮みします。Halftoneの網点はゆっくり呼吸し、ASCIIの影は時折グリフが揺らぎ、前景の文字はその間もシャープなまま。バーミリオンの影＋無彩色の本体という2色構成は、リソグラフの版ズレ刷りの文法をそのまま借りています。</p>
+    </div>
+  </div>
+
+  <div>
+    <p class="about_stack-label">Tech Stack</p>
+    <div class="about_tags">
+      <span class="about_tag">Canvas 2D</span>
+      <span class="about_tag">getImageData</span>
+      <span class="about_tag">Halftone</span>
+      <span class="about_tag">ASCII Shading</span>
+      <span class="about_tag">Bounce Blur</span>
+    </div>
+  </div>
+
+  <div class="about_back">
+    <a href="#">
+      <span class="arrow">→</span>
+      Back to Top
+    </a>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <span>© 2026</span>
+  <span>Experimental Lab</span>
+</footer>
+
+<!-- Theme toggle (non-module, runs immediately) -->
+<script src="js/theme-toggle.js"></script>
+
+<script type="module">
+// ══════════════════════════════════════════════════════════════
+// Pattern Shadow — 濃度サンプリングによるパターン・ドロップシャドウ
+//
+// 処理の流れ:
+//   フォントロード待ち → 前景テキストのフィット（1行 or 2行）
+//   → マスク生成: セル解像度のオフスクリーンにテキストを描き、
+//     縮小→拡大バウンスで擬似ブラー → getImageData（1回だけ）
+//   → セルごとの濃度を {x, y, d} 配列へ（以後は使い回し）
+//   → 毎フレーム: 影パターン（オフセット付き）→ 前景テキストの順に描画
+// ══════════════════════════════════════════════════════════════
+
+const canvas = document.getElementById('hero-canvas');
+const hero = document.querySelector('.hero');
+const ctx = canvas.getContext('2d');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ── 影を落とすテキスト ──
+const TEXT = 'Creative Playground';
+const FONT_STACK = '"Space Mono", "Noto Sans JP", sans-serif';
+
+// ── Presets（濃度→パターンの変換器） ──
+const PRESETS = {
+  halftone: {
+    CELL: 10,        // セル1辺（CSS px）
+    BOUNCES: 2,      // 擬似ブラーの縮小→拡大の回数（多いほど柔らかい）
+    MIN_D: 0.04,     // これ未満の濃度セルは影に含めない
+    WAVE: 0.13,      // 網点の呼吸の振幅（半径比）
+  },
+  dot: {
+    CELL: 8,
+    BOUNCES: 1,
+    MIN_D: 0.45,     // 閾値判定 — 濃い部分だけが均一ドットになる
+    WAVE: 0,
+  },
+  ascii: {
+    CELL: 13,
+    BOUNCES: 2,
+    MIN_D: 0.05,
+    WAVE: 0,
+    FLICKER: 23,     // グリフが揺らぐ頻度（値が大きいほど稀）
+  },
+};
+
+const config = { name: 'halftone' };
+Object.assign(config, PRESETS.halftone);
+
+// ASCII 影の濃度ランプ（疎→密）と揺らぎ用プール
+const RAMP = ' .:-=+*#%@';
+const POOL = 'アイウエオカキクケコサシスセソタチツ0123456789#$%&*+=<>/';
+
+// ── 影のオフセット（ポインタ＝光源。反対側へ逃げる） ──
+const BASE_OFFSET = { x: 10, y: 14 };
+const offset = { x: BASE_OFFSET.x, y: BASE_OFFSET.y };
+const target = { x: BASE_OFFSET.x, y: BASE_OFFSET.y };
+
+// ══════════════════════════════════════════════════════════════
+// Theme — 共有CSSのトークンを読む
+// ══════════════════════════════════════════════════════════════
+
+const FALLBACK = {
+  dark:  { bg: '#0a0a0a', fg: '#f4f4f0', accent: '#f04e23' },
+  light: { bg: '#f4f4f0', fg: '#0a0a0a', accent: '#f04e23' },
+};
+let colors = { ...FALLBACK.dark };
+
+function cssVar(name) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || null;
+}
+
+function readColors() {
+  const theme = document.documentElement.getAttribute('data-theme') || 'dark';
+  const fb = FALLBACK[theme] || FALLBACK.dark;
+  colors = {
+    bg: cssVar('--color-bg') || fb.bg,
+    fg: cssVar('--color-fg') || cssVar('--color-text-strong') || fb.fg,
+    accent: cssVar('--color-accent') || fb.accent,
+  };
+}
+
+// ══════════════════════════════════════════════════════════════
+// Layout — 前景テキストのフィット（幅86%基準、狭ければ2行に割る）
+// ══════════════════════════════════════════════════════════════
+
+let W = 0;
+let H = 0;
+let DPR = 1;
+let lines = [];      // { text, y } — 中心座標（textBaseline: middle）
+let fontSize = 100;
+
+function layoutText() {
+  W = canvas.clientWidth;
+  H = canvas.clientHeight;
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, Math.round(W * DPR));
+  canvas.height = Math.max(1, Math.round(H * DPR));
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+  const targetW = W * 0.86;
+  ctx.font = `700 100px ${FONT_STACK}`;
+  const oneLineW = ctx.measureText(TEXT).width;
+  let texts = [TEXT];
+  let fs = (100 * targetW) / oneLineW;
+
+  // 小さくなりすぎるなら、幅バランスが最も良い位置で2行に割る
+  if (fs < 72 && TEXT.includes(' ')) {
+    const words = TEXT.split(' ');
+    let best = null;
+    for (let i = 1; i < words.length; i++) {
+      const a = words.slice(0, i).join(' ');
+      const b = words.slice(i).join(' ');
+      const wMax = Math.max(ctx.measureText(a).width, ctx.measureText(b).width);
+      if (!best || wMax < best.wMax) best = { a, b, wMax };
+    }
+    texts = [best.a, best.b];
+    fs = (100 * targetW) / best.wMax;
+  }
+
+  // 縦方向のはみ出しを抑える
+  const lineRatio = 1.12;
+  fs = Math.min(fs, (H * 0.62) / (texts.length * lineRatio));
+  fontSize = fs;
+
+  const lineH = fs * lineRatio;
+  const totalH = lineH * texts.length;
+  lines = texts.map((text, i) => ({
+    text,
+    y: H / 2 - totalH / 2 + lineH * (i + 0.5),
+  }));
+}
+
+// ══════════════════════════════════════════════════════════════
+// Sampling — マスク生成 → バウンス擬似ブラー → 濃度セル配列
+// ══════════════════════════════════════════════════════════════
+
+const maskCanvas = document.createElement('canvas');
+const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+const halfCanvas = document.createElement('canvas');
+const halfCtx = halfCanvas.getContext('2d');
+
+let cells = [];   // { x, y, d, i } — 影パターンの静的データ
+
+function sample() {
+  const cell = config.CELL;
+  const mw = Math.max(2, Math.ceil(W / cell));
+  const mh = Math.max(2, Math.ceil(H / cell));
+  maskCanvas.width = mw;
+  maskCanvas.height = mh;
+
+  // セル解像度でテキストを白描き
+  maskCtx.clearRect(0, 0, mw, mh);
+  maskCtx.fillStyle = '#fff';
+  maskCtx.font = `700 ${fontSize / cell}px ${FONT_STACK}`;
+  maskCtx.textAlign = 'center';
+  maskCtx.textBaseline = 'middle';
+  for (const l of lines) {
+    maskCtx.fillText(l.text, mw / 2, l.y / cell);
+  }
+
+  // 縮小→拡大のバウンスで擬似ブラー（ctx.filter非依存で全環境同じ見え方）
+  for (let b = 0; b < config.BOUNCES; b++) {
+    const hw = Math.max(1, Math.round(mw / 2));
+    const hh = Math.max(1, Math.round(mh / 2));
+    halfCanvas.width = hw;
+    halfCanvas.height = hh;
+    halfCtx.clearRect(0, 0, hw, hh);
+    halfCtx.drawImage(maskCanvas, 0, 0, hw, hh);
+    maskCtx.clearRect(0, 0, mw, mh);
+    maskCtx.drawImage(halfCanvas, 0, 0, hw, hh, 0, 0, mw, mh);
+  }
+
+  // 1回だけ読んで、濃度セルの静的配列に落とす
+  const data = maskCtx.getImageData(0, 0, mw, mh).data;
+  cells = [];
+  let i = 0;
+  for (let cy = 0; cy < mh; cy++) {
+    for (let cx = 0; cx < mw; cx++) {
+      const d = data[(cy * mw + cx) * 4 + 3] / 255;
+      if (d > config.MIN_D) {
+        cells.push({ x: (cx + 0.5) * cell, y: (cy + 0.5) * cell, d, i: i++ });
+      }
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+// Render
+// ══════════════════════════════════════════════════════════════
+
+let dirty = true;
+
+function drawShadow(now) {
+  const cell = config.CELL;
+  const ox = offset.x;
+  const oy = offset.y;
+  ctx.fillStyle = colors.accent;
+
+  if (config.name === 'ascii') {
+    ctx.font = `700 ${cell * 1.05}px ${FONT_STACK}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tick = Math.floor(now / 90);
+    for (const c of cells) {
+      let idx = Math.min(RAMP.length - 1, Math.floor(c.d * RAMP.length));
+      let ch = RAMP[idx];
+      if (!reducedMotion && config.FLICKER) {
+        const n = ((c.i * 2654435761) ^ (tick * 40503)) >>> 0;
+        if (n % config.FLICKER === 0) ch = POOL[n % POOL.length];
+      }
+      if (ch !== ' ') ctx.fillText(ch, c.x + ox, c.y + oy);
+    }
+    return;
+  }
+
+  // halftone / dot は円の一括パスで描く
+  ctx.beginPath();
+  for (const c of cells) {
+    let r;
+    if (config.name === 'dot') {
+      r = cell * 0.32;
+    } else {
+      // 濃度→面積が線形になるよう半径はsqrtで変調し、ゆっくり呼吸させる
+      const wave = reducedMotion || !config.WAVE
+        ? 1
+        : 1 + config.WAVE * Math.sin(now * 0.0016 + c.x * 0.02 + c.y * 0.013);
+      r = cell * 0.62 * Math.sqrt(c.d) * wave;
+    }
+    if (r < 0.3) continue;
+    const x = c.x + ox;
+    const y = c.y + oy;
+    ctx.moveTo(x + r, y);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+  }
+  ctx.fill();
+}
+
+function drawForeground() {
+  ctx.font = `700 ${fontSize}px ${FONT_STACK}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  // 背景色の縁取りで影から切り抜く（紙の上に貼った版の分離感）
+  ctx.strokeStyle = colors.bg;
+  ctx.lineWidth = Math.max(3, fontSize * 0.035);
+  ctx.lineJoin = 'round';
+  for (const l of lines) {
+    ctx.strokeText(l.text, W / 2, l.y);
+  }
+  ctx.fillStyle = colors.fg;
+  for (const l of lines) {
+    ctx.fillText(l.text, W / 2, l.y);
+  }
+}
+
+function draw(now) {
+  ctx.fillStyle = colors.bg;
+  ctx.fillRect(0, 0, W, H);
+  drawShadow(now);
+  drawForeground();
+}
+
+// ══════════════════════════════════════════════════════════════
+// Animation loop — 影のオフセット追従 + プリセット固有の常時アニメ
+// ══════════════════════════════════════════════════════════════
+
+function animate() {
+  requestAnimationFrame(animate);
+  const now = performance.now();
+
+  offset.x += (target.x - offset.x) * 0.08;
+  offset.y += (target.y - offset.y) * 0.08;
+  const moving = Math.abs(target.x - offset.x) + Math.abs(target.y - offset.y) > 0.05;
+
+  // halftone の呼吸と ascii の揺らぎは常時、dot は変化があるときだけ
+  const animated = config.name === 'halftone' || config.name === 'ascii';
+  if (animated || moving || dirty) {
+    draw(now);
+    dirty = false;
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+// Events
+// ══════════════════════════════════════════════════════════════
+
+if (!reducedMotion) {
+  hero.addEventListener('pointermove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    // ポインタ＝光源。中心から見て反対側へ、距離に応じて影が伸びる
+    const dx = W / 2 - px;
+    const dy = H / 2 - py;
+    const dist = Math.hypot(dx, dy) || 1;
+    const len = Math.min(30, Math.max(8, dist * 0.06));
+    target.x = (dx / dist) * len;
+    target.y = (dy / dist) * len;
+  });
+  hero.addEventListener('pointerleave', () => {
+    target.x = BASE_OFFSET.x;
+    target.y = BASE_OFFSET.y;
+  });
+}
+
+// ── Presets ──
+const presetButtons = document.querySelectorAll('.hero_exp-btn[data-exp]');
+presetButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    presetButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    config.name = btn.dataset.exp;
+    Object.assign(config, PRESETS[btn.dataset.exp]);
+    sample();
+    dirty = true;
+    if (reducedMotion) draw(performance.now());
+  });
+});
+
+// ── Theme ──
+window.addEventListener('themechange', () => {
+  readColors();
+  dirty = true;
+  if (reducedMotion) draw(performance.now());
+});
+
+// ── Resize ──
+let resizeTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    layoutText();
+    sample();
+    dirty = true;
+    if (reducedMotion) draw(performance.now());
+  }, 150);
+});
+
+// ══════════════════════════════════════════════════════════════
+// Boot — フォントロード完了を待ってから計測・サンプリング
+// ══════════════════════════════════════════════════════════════
+
+async function boot() {
+  readColors();
+  try {
+    await document.fonts.load(`700 32px "Space Mono"`);
+  } catch (err) {
+    console.warn('フォントのロード待ちに失敗しました（フォールバックで計測します）:', err);
+  }
+
+  layoutText();
+  sample();
+
+  if (reducedMotion) {
+    draw(performance.now());
+    return;
+  }
+  animate();
+}
+
+boot();
+</script>
+</body>
+</html>

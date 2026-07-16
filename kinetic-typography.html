@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kinetic Typography — Creative Playground</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+JP:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- FIXED HEADER -->
+<header id="top" class="header">
+  <div class="header_brand">
+    <div class="header_dot"></div>
+    <span class="header_label">Lab / Experiment</span>
+    <a href="index.html" class="header_back">Index</a>
+  </div>
+
+  <button id="theme-toggle" class="header_theme-toggle" type="button" aria-label="ライトモードに切り替え">
+    <!-- Sun icon (light mode active → show this) -->
+    <svg class="header_theme-icon js-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true">
+      <circle cx="12" cy="12" r="5"/>
+      <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+    </svg>
+    <!-- Moon icon (dark mode active → show this) -->
+    <svg class="header_theme-icon js-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+    </svg>
+    <span class="js-theme-label">Light</span>
+  </button>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+  <canvas id="hero-canvas" class="hero_canvas"></canvas>
+  <div class="hero_grid-overlay"></div>
+
+  <div class="hero_title">
+    <h1>Kinetic Typography</h1>
+    <p>Full-bleed Justified Canvas Type</p>
+  </div>
+
+  <a href="#about" class="hero_scroll">
+    <span>Scroll</span>
+    <svg class="hero_scroll-arrow" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M1 1l5 5 5-5"/>
+    </svg>
+  </a>
+
+  <div class="hero_experiments">
+    <button class="hero_exp-btn" aria-pressed="true"  data-exp="decode">Decode</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="ripple">Ripple</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="drift">Drift</button>
+  </div>
+</section>
+
+<!-- ABOUT -->
+<section id="about" class="about">
+  <hgroup class="heading">
+    <p class="heading_label">01 — About</p>
+    <h2 class="heading_title">Justified Type on Canvas</h2>
+  </hgroup>
+
+  <div class="about_grid">
+    <div>
+      <p>Canvasには行組みエンジンが存在しないため、両端揃えの組版処理を自前で実装しています。measureTextで全グリフの送り幅を計測し、行頭禁則を考慮した貪欲法で行分割。各行の余り幅を字間へ均等配分して左右の端を揃えます（欧文単語は分割せず、和文は全字間が伸縮するJIS流の詰め方）。ビューポートを縦横とも満たすフォントサイズは二分探索で決定し、行送りは高さの厳密な等分から逆算します。</p>
+    </div>
+    <div>
+      <p>DOMを離れた文字は1グリフ＝1パーティクルです。レイアウトは一度だけ計算し、以後は毎フレーム位置情報を再利用して描き直すだけなので、数百文字の個別制御が軽量に成立します。Decodeは読み順に沿った解読風の出現、Rippleはクリック点から伝播する波、Driftは紙面が静かに沸き続ける常時変異。スクランブル中のグリフはバーミリオンに灯り、文字が描き変わる瞬間にはダーク＝RGB加算・ライト＝CMY版ズレとして分解した色収差が一拍だけ走ります。ポインタ近傍の文字は常に乱れ、Webフォントの計測はロード完了を待ってから行うのが要点です。</p>
+    </div>
+  </div>
+
+  <div>
+    <p class="about_stack-label">Tech Stack</p>
+    <div class="about_tags">
+      <span class="about_tag">Canvas 2D</span>
+      <span class="about_tag">measureText</span>
+      <span class="about_tag">Justification</span>
+      <span class="about_tag">Kinsoku</span>
+      <span class="about_tag">Glyph Scramble</span>
+      <span class="about_tag">Chromatic Aberration</span>
+    </div>
+  </div>
+
+  <div class="about_back">
+    <a href="#">
+      <span class="arrow">→</span>
+      Back to Top
+    </a>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <span>© 2026</span>
+  <span>Experimental Lab</span>
+</footer>
+
+<!-- Theme toggle (non-module, runs immediately) -->
+<script src="js/theme-toggle.js"></script>
+
+<script type="module">
+// ══════════════════════════════════════════════════════════════
+// Kinetic Typography — Canvas 2D 両端揃え組版 + グリフスクランブル
+//
+// 処理の流れ:
+//   フォントロード待ち → 計測(measureText, キャッシュ)
+//   → 二分探索でビューポートを満たすフォントサイズを決定
+//   → 行分割(禁則) → 両端揃え(字間配分) → glyphs[] を確定
+//   → 以後はレイアウトを再利用し、状態(スクランブル)だけ更新して再描画
+// ══════════════════════════════════════════════════════════════
+
+const canvas = document.getElementById('hero-canvas');
+const hero = document.querySelector('.hero');
+const ctx = canvas.getContext('2d');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ── 組む本文（このページ自身の説明を紙面にする） ──
+const TEXT =
+  'このページは Canvas 2D の上に実装した両端揃えレイアウトエンジンの実験です。' +
+  'measureText で全グリフの送り幅を計測し、行頭禁則を処理した行分割ののち、' +
+  '余白を字間へ均等に配分して左右の端を揃えます。ビューポートを満たすフォントサイズは' +
+  '二分探索で決定。DOM を離れた文字は 1 GLYPH = 1 PARTICLE として扱えるため、' +
+  'KINETIC TYPOGRAPHY — 文字が解読されるように現れ、ポインタに触れて乱れ、' +
+  'ふたたび整列する——そのすべてをタイポグラフィだけで構成できます。' +
+  'JUSTIFIED. FULL-BLEED. 100VW × 100DVH.';
+
+// ── Presets（文字が変化する振る舞いの性格分け） ──
+const PRESETS = {
+  decode: {
+    HOVER_RADIUS: 90,      // ポインタ近傍スクランブルの半径(px)
+    WAVE_INTERVAL: 9000,   // 解読ウェーブの再生間隔(ms)
+    STAGGER_GLYPH: 7,      // 1グリフあたりの遅延(ms) — 読み順に伝播
+    STAGGER_LINE: 90,      // 1行あたりの追加遅延(ms)
+    SCRAMBLE_TIME: 700,    // 各グリフが乱れている時間(ms)
+    GLITCH_SETTLE: 1.0,    // 本来の文字に確定する瞬間の色収差 強度
+    GLITCH_SWAP: 0,        // 乱れ中の入れ替わりでは走らせない（確定時のみ）
+  },
+  ripple: {
+    HOVER_RADIUS: 90,
+    WAVE_SPEED: 0.9,       // 波の伝播速度(px/ms)
+    WAVE_WIDTH: 90,        // 波帯の太さ(px)
+    AUTO_INTERVAL: 3600,   // 自動波の発生間隔(ms)
+    GLITCH_SETTLE: 0.55,   // 波が抜けて文字が戻る縁で中程度に
+    GLITCH_SWAP: 0.2,
+  },
+  drift: {
+    HOVER_RADIUS: 90,
+    RATE: 0.06,            // 1秒あたり各グリフが変異を始める確率
+    BURST_MIN: 180,        // 変異の持続時間 最小(ms)
+    BURST_MAX: 520,        //                最大(ms)
+    GLITCH_SETTLE: 0.3,    // 常時ごく弱く走らせる
+    GLITCH_SWAP: 0.25,
+  },
+};
+
+const config = { mode: 'decode' };
+Object.assign(config, PRESETS.decode);
+
+// ── スクランブル用グリフプール（和欧混植の質感に合わせる） ──
+const POOL = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン' +
+             'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&*+=<>/—・';
+
+// ── 禁則（最小限: 行頭に来てはいけない字 / 行末に残してはいけない字） ──
+const KINSOKU_HEAD = '、。，．・：；！？）」』】〉》≫!?)]}ー〜ぁぃぅぇぉっゃゅょァィゥェォッャュョ々';
+const KINSOKU_TAIL = '（「『【〈《≪([{';
+
+// ── グリッチ（色収差）: 文字が描き変わった瞬間だけ走る減衰エンベロープ ──
+const GLITCH_TIME = 150; // エンベロープ長(ms)
+
+const FONT_STACK = '"Space Mono", "Noto Sans JP", sans-serif';
+const FONT_WEIGHT = 700;
+const LINE_RATIO = 1.55; // フォントサイズ探索時の仮の行送り比
+
+// ══════════════════════════════════════════════════════════════
+// Theme — 共有CSSのトークンを読む（Canvas 2DなのでsRGB文字列のまま使える）
+// ══════════════════════════════════════════════════════════════
+
+const FALLBACK = {
+  dark:  { bg: '#0a0a0a', fg: '#f4f4f0', accent: '#f04e23' },
+  light: { bg: '#f4f4f0', fg: '#0a0a0a', accent: '#f04e23' },
+};
+let colors = { ...FALLBACK.dark };
+
+function cssVar(name) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || null;
+}
+
+// 任意のCSS色文字列を [r, g, b] に解決する（1x1キャンバスで実測するので書式を問わない）
+const probeCanvas = document.createElement('canvas');
+probeCanvas.width = 1;
+probeCanvas.height = 1;
+const probeCtx = probeCanvas.getContext('2d', { willReadFrequently: true });
+
+function toRGB(cssColor) {
+  probeCtx.fillStyle = '#000';
+  probeCtx.fillStyle = cssColor;
+  probeCtx.fillRect(0, 0, 1, 1);
+  const d = probeCtx.getImageData(0, 0, 1, 1).data;
+  return [d[0], d[1], d[2]];
+}
+
+function readColors() {
+  const theme = document.documentElement.getAttribute('data-theme') || 'dark';
+  const fb = FALLBACK[theme] || FALLBACK.dark;
+  colors = {
+    bg: cssVar('--color-bg') || fb.bg,
+    fg: cssVar('--color-fg') || cssVar('--color-text-strong') || fb.fg,
+    accent: cssVar('--color-accent') || fb.accent,
+  };
+  // チャンネル分解用のRGB値と、合成モード（dark=加算 / light=減法）
+  colors.fgRGB = toRGB(colors.fg);
+  colors.accentRGB = toRGB(colors.accent);
+  colors.mode = theme === 'light' ? 'sub' : 'add';
+}
+
+// ══════════════════════════════════════════════════════════════
+// Layout engine
+// ══════════════════════════════════════════════════════════════
+
+let W = 0;
+let H = 0;
+let DPR = 1;
+let glyphs = [];   // { ch, x, y, line } — 確定レイアウト
+let lineCount = 0;
+let glitchOffset = 3; // 色収差の最大ずらし幅(px) — layout()でフォントサイズから決める
+
+const advCache = new Map(); // フォントサイズごとに作り直す送り幅キャッシュ
+let cacheFont = '';
+
+function setMeasureFont(fontSize) {
+  const f = `${FONT_WEIGHT} ${fontSize}px ${FONT_STACK}`;
+  if (f !== cacheFont) {
+    cacheFont = f;
+    ctx.font = f;
+    advCache.clear();
+  }
+}
+
+function adv(ch) {
+  let a = advCache.get(ch);
+  if (a === undefined) {
+    a = ctx.measureText(ch).width;
+    advCache.set(ch, a);
+  }
+  return a;
+}
+
+function isCJK(ch) {
+  const c = ch.codePointAt(0);
+  return (
+    (c >= 0x3000 && c <= 0x30ff) || // 記号・かな・カナ
+    (c >= 0x4e00 && c <= 0x9fff) || // 漢字
+    (c >= 0xff00 && c <= 0xffef) || // 全角形
+    ch === '—' || ch === '―'
+  );
+}
+
+// 文字列 → トークン列。和文は1字1トークン、欧文単語は不可分トークン
+function tokenize(text) {
+  const tokens = [];
+  let word = '';
+  const flush = () => {
+    if (word) {
+      tokens.push({ type: 'word', chars: word.split('') });
+      word = '';
+    }
+  };
+  for (const ch of text) {
+    if (ch === ' ') {
+      flush();
+      tokens.push({ type: 'space' });
+    } else if (isCJK(ch)) {
+      flush();
+      tokens.push({ type: 'cjk', chars: [ch] });
+    } else {
+      word += ch;
+    }
+  }
+  flush();
+  return tokens;
+}
+
+// 与えられたフォントサイズで行分割だけを行い、行のトークン配列を返す
+function breakLines(tokens, fontSize, maxWidth) {
+  setMeasureFont(fontSize);
+  const spaceW = adv(' ');
+  const width = (t) => (t.type === 'space' ? spaceW : t.chars.reduce((s, c) => s + adv(c), 0));
+
+  const lines = [];
+  let line = [];
+  let lineW = 0;
+
+  for (const t of tokens) {
+    const w = width(t);
+    if (line.length > 0 && lineW + w > maxWidth && t.type !== 'space') {
+      // 禁則: 行頭に置けない字は前の行へ追い込む（両端揃えが負の字間で吸収する）
+      if (t.type === 'cjk' && KINSOKU_HEAD.includes(t.chars[0])) {
+        line.push(t);
+        lineW += w;
+        continue;
+      }
+      // 行末に残せない字は次の行へ送り出す
+      const last = line[line.length - 1];
+      if (last && last.type === 'cjk' && KINSOKU_TAIL.includes(last.chars[0])) {
+        line.pop();
+        lineW -= width(last);
+        lines.push({ tokens: line, natural: lineW });
+        line = [last, t];
+        lineW = width(last) + w;
+        continue;
+      }
+      lines.push({ tokens: line, natural: lineW });
+      line = [t];
+      lineW = w;
+    } else if (t.type === 'space' && line.length === 0) {
+      // 行頭スペースは捨てる
+    } else {
+      line.push(t);
+      lineW += w;
+    }
+  }
+  // 行末スペースを落として確定
+  while (line.length && line[line.length - 1].type === 'space') {
+    line.pop();
+    lineW -= spaceW;
+  }
+  if (line.length) lines.push({ tokens: line, natural: lineW });
+
+  // 各行の行末スペース除去（幅再計算込み）
+  for (const l of lines) {
+    while (l.tokens.length && l.tokens[l.tokens.length - 1].type === 'space') {
+      l.tokens.pop();
+      l.natural -= spaceW;
+    }
+  }
+  return lines;
+}
+
+// ビューポートを満たすフォントサイズを二分探索で決める
+function fitFontSize(tokens) {
+  let lo = 8;
+  let hi = 220;
+  for (let i = 0; i < 16; i++) {
+    const mid = (lo + hi) / 2;
+    const lines = breakLines(tokens, mid, W);
+    const height = lines.length * mid * LINE_RATIO;
+    if (height > H) hi = mid;
+    else lo = mid;
+  }
+  return lo;
+}
+
+// 行分割結果を両端揃えで座標に落とし、glyphs[] を確定する
+function layout() {
+  W = canvas.clientWidth;
+  H = canvas.clientHeight;
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, Math.round(W * DPR));
+  canvas.height = Math.max(1, Math.round(H * DPR));
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+  const tokens = tokenize(TEXT);
+  const fontSize = fitFontSize(tokens);
+  const lines = breakLines(tokens, fontSize, W);
+  setMeasureFont(fontSize);
+  const spaceW = adv(' ');
+
+  lineCount = lines.length;
+  const lineHeight = H / lineCount; // 縦もぴったり満たす（垂直方向の両端揃え）
+  glyphs = [];
+
+  lines.forEach((l, li) => {
+    const y = lineHeight * (li + 0.5); // textBaseline: middle で行の中心に置く
+    const isLast = li === lines.length - 1;
+
+    // 伸縮できる隙間の重み付け（スペース=3 / トークン境界=1 / 欧文単語内=0）
+    const gapW = [];
+    for (let i = 1; i < l.tokens.length; i++) {
+      const prev = l.tokens[i - 1];
+      const curr = l.tokens[i];
+      if (prev.type === 'space' || curr.type === 'space') gapW.push(3);
+      else gapW.push(1);
+    }
+    const totalWeight = gapW.reduce((s, v) => s + v, 0);
+    const extra = W - l.natural;
+    // 最終行は左揃え（ただし9割以上埋まっているなら揃える）
+    const justify = (!isLast || extra < l.natural * 0.1) && totalWeight > 0;
+    const unit = justify ? extra / totalWeight : 0;
+
+    let x = 0;
+    l.tokens.forEach((t, ti) => {
+      if (ti > 0) x += unit * gapW[ti - 1];
+      if (t.type === 'space') {
+        x += spaceW;
+        return;
+      }
+      for (const ch of t.chars) {
+        const w = adv(ch);
+        glyphs.push({ ch, x: x + w / 2, y, line: li }); // 中心座標で保持
+        x += w;
+      }
+    });
+  });
+
+  // フォント確定（描画用）
+  ctx.font = `${FONT_WEIGHT} ${fontSize}px ${FONT_STACK}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  glitchOffset = Math.max(2, fontSize * 0.07);
+
+  initStates();
+}
+
+// ══════════════════════════════════════════════════════════════
+// Animation states
+// ══════════════════════════════════════════════════════════════
+
+let states = [];        // グリフごとの { until } — until > now の間スクランブル
+let waves = [];         // ripple: { x, y, t0 }
+let nextWaveAt = 0;     // decode の次回ウェーブ / ripple の次回自動波
+let pointer = { x: -1e9, y: -1e9, lastMove: -1e9 };
+let dirty = true;
+
+function initStates() {
+  states = glyphs.map(() => ({ until: 0, last: null, glitchAt: -1e9, glitchGain: 0 }));
+  waves = [];
+  const now = performance.now();
+  if (reducedMotion) {
+    nextWaveAt = Infinity;
+    return;
+  }
+  if (config.mode === 'decode') startDecodeWave(now, true);
+  nextWaveAt = now + (config.mode === 'decode' ? config.WAVE_INTERVAL : PRESETS.ripple.AUTO_INTERVAL);
+}
+
+// hide=true なら空白から解読（初回・クリック時）、false なら表示したまま乱れて置き換わる
+function startDecodeWave(now, hide) {
+  glyphs.forEach((g, i) => {
+    const delay = i * config.STAGGER_GLYPH + g.line * config.STAGGER_LINE + Math.random() * 120;
+    states[i].until = now + delay + config.SCRAMBLE_TIME;
+    states[i].from = hide ? now + delay : undefined;
+  });
+  dirty = true;
+}
+
+function spawnWave(x, y, now) {
+  waves.push({ x, y, t0: now });
+  if (waves.length > 6) waves.shift();
+  dirty = true;
+}
+
+// tick 単位で疑似乱数のグリフを引く（stateを持たず決定的に揺らす）
+function scrambleChar(i, now) {
+  const tick = Math.floor(now / 45);
+  const n = (i * 2654435761 ^ tick * 40503) >>> 0;
+  return POOL[n % POOL.length];
+}
+
+// ══════════════════════════════════════════════════════════════
+// Render loop
+// ══════════════════════════════════════════════════════════════
+
+// 色収差: グリフを3枚の「版」に分解して左右にずらして重ねる。
+// 版が揃う位置では元の色が厳密に再構成される分解を使う。
+//   dark  = RGB加算分解: rgb(r,0,0) / rgb(0,g,0) / rgb(0,0,b) を lighter で加算
+//   light = CMY減法分解: rgb(r,255,255) / rgb(255,g,255) / rgb(255,255,b) を multiply で乗算（印刷の版ズレ）
+function drawSplit(ch, x, y, rgb, offset, mode) {
+  if (mode === 'add') {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = `rgb(${rgb[0]},0,0)`;
+    ctx.fillText(ch, x - offset, y);
+    ctx.fillStyle = `rgb(0,${rgb[1]},0)`;
+    ctx.fillText(ch, x, y);
+    ctx.fillStyle = `rgb(0,0,${rgb[2]})`;
+    ctx.fillText(ch, x + offset, y);
+  } else {
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = `rgb(${rgb[0]},255,255)`;
+    ctx.fillText(ch, x - offset, y);
+    ctx.fillStyle = `rgb(255,${rgb[1]},255)`;
+    ctx.fillText(ch, x, y);
+    ctx.fillStyle = `rgb(255,255,${rgb[2]})`;
+    ctx.fillText(ch, x + offset, y);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function draw(now) {
+  ctx.fillStyle = colors.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const hoverR2 = config.HOVER_RADIUS * config.HOVER_RADIUS;
+
+  for (let i = 0; i < glyphs.length; i++) {
+    const g = glyphs[i];
+    const s = states[i];
+
+    // decode 開始前は非表示（delayを待つ）
+    if (s.from !== undefined && now < s.from) continue;
+
+    let scrambling = now < s.until;
+
+    // ripple 波帯の通過中もスクランブル
+    if (!scrambling && config.mode === 'ripple') {
+      for (const wv of waves) {
+        const r = (now - wv.t0) * config.WAVE_SPEED;
+        if (r > Math.hypot(W, H) + config.WAVE_WIDTH) continue;
+        const d = Math.hypot(g.x - wv.x, g.y - wv.y);
+        if (Math.abs(d - r) < config.WAVE_WIDTH * 0.5) {
+          scrambling = true;
+          break;
+        }
+      }
+    }
+
+    // ポインタ近傍は常に乱す
+    if (!scrambling && !reducedMotion) {
+      const dx = g.x - pointer.x;
+      const dy = g.y - pointer.y;
+      if (dx * dx + dy * dy < hoverR2) scrambling = true;
+    }
+
+    // 表示文字を決定し、前フレームから描き変わっていたらグリッチを起動
+    const shown = scrambling ? scrambleChar(i, now) : g.ch;
+    if (s.last !== shown) {
+      if (s.last !== null) {
+        // 本来の文字への確定か、乱れ中の入れ替わりかで強度を変える
+        const gain = shown === g.ch ? config.GLITCH_SETTLE : config.GLITCH_SWAP;
+        if (gain > 0) {
+          s.glitchAt = now;
+          s.glitchGain = gain;
+        }
+      }
+      s.last = shown;
+    }
+
+    const k = s.glitchGain * Math.max(0, 1 - (now - s.glitchAt) / GLITCH_TIME);
+    if (k > 0.02 && !reducedMotion) {
+      // 減衰しながら版が寄っていき、揃った瞬間に元の色へ収束する
+      const tick = Math.floor(now / 45);
+      const jy = (((i * 2654435761 ^ tick * 40503) >>> 0) % 3 - 1) * k;
+      const rgb = scrambling ? colors.accentRGB : colors.fgRGB;
+      drawSplit(shown, g.x, g.y + jy, rgb, glitchOffset * k, colors.mode);
+    } else if (scrambling) {
+      ctx.fillStyle = colors.accent;
+      ctx.fillText(shown, g.x, g.y);
+    } else {
+      ctx.fillStyle = colors.fg;
+      ctx.fillText(shown, g.x, g.y);
+    }
+  }
+}
+
+function hasActiveScramble(now) {
+  if (now - pointer.lastMove < 200) return true;
+  for (const s of states) {
+    if (now < s.until) return true;
+    if (now - s.glitchAt < GLITCH_TIME) return true;
+  }
+  if (config.mode === 'ripple' && waves.length) {
+    const maxR = Math.hypot(W, H) + config.WAVE_WIDTH;
+    for (const wv of waves) {
+      if ((now - wv.t0) * config.WAVE_SPEED < maxR) return true;
+    }
+  }
+  return false;
+}
+
+let rafId = 0;
+function animate() {
+  rafId = requestAnimationFrame(animate);
+  const now = performance.now();
+
+  // 各モードの自発的なイベント
+  if (config.mode === 'decode' && now >= nextWaveAt) {
+    startDecodeWave(now, false);
+    nextWaveAt = now + config.WAVE_INTERVAL;
+  }
+  if (config.mode === 'ripple' && now >= nextWaveAt) {
+    const g = glyphs[Math.floor(Math.random() * glyphs.length)];
+    if (g) spawnWave(g.x, g.y, now);
+    nextWaveAt = now + config.AUTO_INTERVAL;
+  }
+  if (config.mode === 'drift') {
+    // フレームレート非依存の確率で変異を発生させる
+    const p = config.RATE / 60;
+    for (let i = 0; i < states.length; i++) {
+      if (Math.random() < p) {
+        states[i].until = now + config.BURST_MIN + Math.random() * (config.BURST_MAX - config.BURST_MIN);
+        dirty = true;
+      }
+    }
+  }
+
+  // 変化がない静止フレームは描画をスキップ（発熱対策）
+  if (dirty || hasActiveScramble(now)) {
+    draw(now);
+    dirty = false;
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+// Events
+// ══════════════════════════════════════════════════════════════
+
+if (!reducedMotion) {
+  hero.addEventListener('pointermove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = e.clientX - rect.left;
+    pointer.y = e.clientY - rect.top;
+    pointer.lastMove = performance.now();
+    dirty = true;
+  });
+  hero.addEventListener('pointerleave', () => {
+    pointer.x = -1e9;
+    pointer.y = -1e9;
+    dirty = true;
+  });
+  hero.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button, a')) return;
+    const rect = canvas.getBoundingClientRect();
+    const now = performance.now();
+    if (config.mode === 'ripple') {
+      spawnWave(e.clientX - rect.left, e.clientY - rect.top, now);
+    } else if (config.mode === 'decode') {
+      startDecodeWave(now, true);
+      nextWaveAt = now + config.WAVE_INTERVAL;
+    }
+  });
+}
+
+// ── Presets ──
+const presetButtons = document.querySelectorAll('.hero_exp-btn[data-exp]');
+presetButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    presetButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    config.mode = btn.dataset.exp;
+    Object.assign(config, PRESETS[btn.dataset.exp]);
+    initStates();
+    dirty = true;
+  });
+});
+
+// ── Theme（共有 theme-toggle.js の themechange を受けて色を読み直す） ──
+window.addEventListener('themechange', () => {
+  readColors();
+  dirty = true;
+  if (reducedMotion) draw(performance.now());
+});
+
+// ── Resize（レイアウトから再計算） ──
+let resizeTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    layout();
+    dirty = true;
+    if (reducedMotion) draw(performance.now());
+  }, 150);
+});
+
+// ══════════════════════════════════════════════════════════════
+// Boot — Webフォントのロード完了を待ってから計測・組版する
+// ══════════════════════════════════════════════════════════════
+
+async function boot() {
+  readColors();
+  ctx.fillStyle = colors.bg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  try {
+    await Promise.all([
+      document.fonts.load(`700 32px "Space Mono"`),
+      document.fonts.load(`700 32px "Noto Sans JP"`),
+    ]);
+  } catch (err) {
+    console.warn('フォントのロード待ちに失敗しました（フォールバックで計測します）:', err);
+  }
+
+  layout();
+
+  if (reducedMotion) {
+    // 静的な完成形を1枚だけ描く（以後はテーマ/リサイズ時に再描画）
+    draw(performance.now());
+    return;
+  }
+  animate();
+}
+
+boot();
+</script>
+</body>
+</html>

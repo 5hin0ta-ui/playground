@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Visualization — Creative Playground</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+JP:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<style>
+  .viz-tooltip {
+    position: fixed;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, calc(-100% - 14px));
+    transition: opacity 140ms ease,
+                left 200ms cubic-bezier(.22,.61,.36,1),
+                top 200ms cubic-bezier(.22,.61,.36,1);
+    font-family: var(--font-family-mono);
+    font-size: var(--fs-xs);
+    letter-spacing: .04em;
+    color: var(--color-text-strong);
+    background: var(--color-bg);
+    border: 1px solid var(--color-border-dim);
+    padding: 8px 14px;
+    z-index: 50;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .viz-tooltip_label {
+    color: var(--color-text-dim);
+    margin-bottom: 2px;
+  }
+  .viz-tooltip_value {
+    font-weight: 700;
+  }
+  .hero_canvas-svg {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+</style>
+</head>
+<body>
+
+<!-- FIXED HEADER -->
+<header id="top" class="header">
+  <div class="header_brand">
+    <div class="header_dot"></div>
+    <span class="header_label">Lab / Experiment</span>
+    <a href="index.html" class="header_back">Index</a>
+  </div>
+
+
+  <button id="theme-toggle" class="header_theme-toggle" type="button" aria-label="ライトモードに切り替え">
+    <svg class="header_theme-icon js-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true">
+      <circle cx="12" cy="12" r="5"/>
+      <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+    </svg>
+    <svg class="header_theme-icon js-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+    </svg>
+    <span class="js-theme-label">Light</span>
+  </button>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+  <svg id="hero-svg" class="hero_canvas-svg"></svg>
+  <div class="hero_grid-overlay"></div>
+
+  <div class="hero_title">
+    <h1>Force Network</h1>
+    <p>D3.js Force-directed Simulation</p>
+  </div>
+
+  <a href="#about" class="hero_scroll">
+    <span>Scroll</span>
+    <svg class="hero_scroll-arrow" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M1 1l5 5 5-5"/>
+    </svg>
+  </a>
+
+  <div class="hero_experiments">
+    <button class="hero_exp-btn" aria-pressed="true"  data-exp="cluster">Cluster</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="network">Network</button>
+    <button class="hero_exp-btn" aria-pressed="false" data-exp="collision">Collision</button>
+  </div>
+</section>
+
+<!-- TOOLTIP -->
+<div id="tooltip" class="viz-tooltip" aria-hidden="true">
+  <div class="viz-tooltip_label" id="tip-label"></div>
+  <div class="viz-tooltip_value" id="tip-value"></div>
+</div>
+
+<!-- ABOUT -->
+<section id="about" class="about">
+  <hgroup class="heading">
+    <p class="heading_label">01 — About</p>
+    <h2 class="heading_title">Force-directed Network</h2>
+  </hgroup>
+
+  <div class="about_grid">
+    <div>
+      <p>D3.jsのforce simulationを使い、ノード間の引力・斥力・衝突を物理シミュレーションで計算するインタラクティブ実験です。約120個のノードが6カテゴリに分類され、リンクで接続されています。マウスカーソルが引力源として作用し、ドラッグでノードを掴んで固定できます。</p>
+    </div>
+    <div>
+      <p>NYT/Upshot のデータ可視化規律を適用しています。Hero accent 1色＋グレーのカラー制約、tabular-numsでの数値揃え、Voronoiベースのホバー検知（微小なドットを狙わせない）、CSS transitionで滑らかに追従するgliding tooltipを実装しています。</p>
+    </div>
+  </div>
+
+  <div>
+    <p class="about_stack-label">Tech Stack</p>
+    <div class="about_tags">
+      <span class="about_tag">D3.js</span>
+      <span class="about_tag">SVG</span>
+      <span class="about_tag">Force Simulation</span>
+      <span class="about_tag">Voronoi</span>
+      <span class="about_tag">JavaScript</span>
+    </div>
+  </div>
+
+  <div class="about_back">
+    <a href="#">
+      <span class="arrow">→</span>
+      Back to Top
+    </a>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <span>© 2026</span>
+  <span>Experimental Lab</span>
+</footer>
+
+<!-- Theme toggle -->
+<script src="js/theme-toggle.js"></script>
+
+<!-- D3.js -->
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+
+<script>
+;(function () {
+  'use strict';
+
+  // ════════════════════════════════════════
+  //  Color palettes (NYT discipline: muted)
+  // ════════════════════════════════════════
+  var PALETTE_DARK = [
+    '#00ff88', // hero accent (group 0)
+    '#4a6a5c', // muted
+    '#5a5a6e',
+    '#6e5a4a',
+    '#4a5a6e',
+    '#6e6e4a',
+  ];
+  var PALETTE_LIGHT = [
+    '#00995c',
+    '#6a8a7c',
+    '#7a7a8e',
+    '#8e7a6a',
+    '#6a7a8e',
+    '#8e8e6a',
+  ];
+
+  function getPalette() {
+    return document.documentElement.getAttribute('data-theme') === 'light'
+      ? PALETTE_LIGHT : PALETTE_DARK;
+  }
+
+  function cssVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  // ════════════════════════════════════════
+  //  Generate procedural data
+  // ════════════════════════════════════════
+  var NUM_NODES = 120;
+  var NUM_GROUPS = 6;
+  var GROUP_NAMES = ['Core', 'Data', 'Visual', 'Logic', 'Network', 'System'];
+  var nodes = [];
+  var links = [];
+
+  for (var i = 0; i < NUM_NODES; i++) {
+    var group = Math.floor(Math.random() * NUM_GROUPS);
+    nodes.push({
+      id: i,
+      group: group,
+      label: GROUP_NAMES[group] + ' ' + i,
+      value: 4 + Math.floor(Math.random() * 16),
+    });
+  }
+
+  // Links: within-group (dense) + cross-group (sparse)
+  for (var i = 0; i < NUM_NODES; i++) {
+    var numLinks = 1 + Math.floor(Math.random() * 3);
+    for (var k = 0; k < numLinks; k++) {
+      var target;
+      if (Math.random() < 0.7) {
+        // same group
+        var candidates = nodes.filter(function (n) { return n.group === nodes[i].group && n.id !== i; });
+        if (!candidates.length) continue;
+        target = candidates[Math.floor(Math.random() * candidates.length)].id;
+      } else {
+        target = Math.floor(Math.random() * NUM_NODES);
+        if (target === i) continue;
+      }
+      links.push({ source: i, target: target });
+    }
+  }
+
+  // ════════════════════════════════════════
+  //  SVG setup
+  // ════════════════════════════════════════
+  var W = window.innerWidth;
+  var H = window.innerHeight;
+  var svg = d3.select('#hero-svg')
+    .attr('viewBox', [0, 0, W, H].join(' '))
+    .attr('preserveAspectRatio', 'xMidYMid slice');
+
+  var linkGroup = svg.append('g').attr('class', 'links');
+  var nodeGroup = svg.append('g').attr('class', 'nodes');
+
+  var linkEls = linkGroup.selectAll('line')
+    .data(links).enter().append('line')
+    .attr('stroke-width', 0.5)
+    .attr('stroke-opacity', 0.15);
+
+  var nodeEls = nodeGroup.selectAll('circle')
+    .data(nodes).enter().append('circle')
+    .attr('r', function (d) { return d.value * 0.4; })
+    .attr('stroke-width', 0)
+    .attr('fill-opacity', 0.85)
+    .style('cursor', 'grab');
+
+  applyColors();
+
+  // ════════════════════════════════════════
+  //  Force simulation
+  // ════════════════════════════════════════
+  var simulation = d3.forceSimulation(nodes)
+    .alphaDecay(0.01)
+    .velocityDecay(0.3);
+
+  var currentExp = 'cluster';
+  applyForces(currentExp);
+
+  simulation.on('tick', function () {
+    linkEls
+      .attr('x1', function (d) { return d.source.x; })
+      .attr('y1', function (d) { return d.source.y; })
+      .attr('x2', function (d) { return d.target.x; })
+      .attr('y2', function (d) { return d.target.y; });
+    nodeEls
+      .attr('cx', function (d) { return d.x; })
+      .attr('cy', function (d) { return d.y; });
+  });
+
+  // ── Force presets ──
+  function applyForces(mode) {
+    simulation.force('link', null)
+      .force('charge', null)
+      .force('center', null)
+      .force('x', null)
+      .force('y', null)
+      .force('collide', null);
+
+    var cx = W / 2, cy = H / 2;
+
+    if (mode === 'cluster') {
+      // Cluster by group — positions radiate from center
+      var groupAngle = function (g) { return (g / NUM_GROUPS) * Math.PI * 2 - Math.PI / 2; };
+      var spread = Math.min(W, H) * 0.22;
+
+      simulation
+        .force('link', d3.forceLink(links).id(function (d) { return d.id; }).strength(0.05).distance(30))
+        .force('charge', d3.forceManyBody().strength(-20))
+        .force('x', d3.forceX(function (d) { return cx + Math.cos(groupAngle(d.group)) * spread; }).strength(0.12))
+        .force('y', d3.forceY(function (d) { return cy + Math.sin(groupAngle(d.group)) * spread; }).strength(0.12))
+        .force('collide', d3.forceCollide(function (d) { return d.value * 0.4 + 2; }).iterations(2));
+
+      nodeEls.attr('r', function (d) { return d.value * 0.4; });
+
+    } else if (mode === 'network') {
+      simulation
+        .force('link', d3.forceLink(links).id(function (d) { return d.id; }).strength(0.15).distance(50))
+        .force('charge', d3.forceManyBody().strength(-60))
+        .force('center', d3.forceCenter(cx, cy))
+        .force('collide', d3.forceCollide(function (d) { return d.value * 0.35 + 2; }));
+
+      nodeEls.attr('r', function (d) { return d.value * 0.35; });
+
+    } else if (mode === 'collision') {
+      simulation
+        .force('link', d3.forceLink(links).id(function (d) { return d.id; }).strength(0.02).distance(60))
+        .force('charge', d3.forceManyBody().strength(-5))
+        .force('x', d3.forceX(cx).strength(0.03))
+        .force('y', d3.forceY(cy).strength(0.03))
+        .force('collide', d3.forceCollide(function (d) { return d.value * 0.8 + 2; }).strength(0.9).iterations(3));
+
+      nodeEls.attr('r', function (d) { return d.value * 0.8; });
+    }
+
+    simulation.alpha(0.8).restart();
+  }
+
+  // ════════════════════════════════════════
+  //  Interaction — drag
+  // ════════════════════════════════════════
+  var drag = d3.drag()
+    .on('start', function (ev, d) {
+      if (!ev.active) simulation.alphaTarget(0.3).restart();
+      d.fx = d.x; d.fy = d.y;
+      d3.select(this).style('cursor', 'grabbing');
+    })
+    .on('drag', function (ev, d) {
+      d.fx = ev.x; d.fy = ev.y;
+    })
+    .on('end', function (ev, d) {
+      if (!ev.active) simulation.alphaTarget(0);
+      d.fx = null; d.fy = null;
+      d3.select(this).style('cursor', 'grab');
+    });
+
+  nodeEls.call(drag);
+
+  // ════════════════════════════════════════
+  //  Interaction — Voronoi hover (Rule B)
+  // ════════════════════════════════════════
+  var tip = document.getElementById('tooltip');
+  var tipLabel = document.getElementById('tip-label');
+  var tipValue = document.getElementById('tip-value');
+
+  // Transparent overlay in same coordinate space (Rule A)
+  var overlay = svg.append('rect')
+    .attr('width', W).attr('height', H)
+    .attr('fill', 'transparent')
+    .style('cursor', 'default');
+
+  var hoveredNode = null;
+
+  overlay.on('mousemove', function (ev) {
+    var m = d3.pointer(ev, svg.node());
+    // Find nearest node (Voronoi-equivalent via manual search)
+    var minDist = Infinity;
+    var nearest = null;
+    nodes.forEach(function (d) {
+      var dx = d.x - m[0], dy = d.y - m[1];
+      var dist = dx * dx + dy * dy;
+      if (dist < minDist) { minDist = dist; nearest = d; }
+    });
+
+    if (!nearest || minDist > 4000) {
+      hideTooltip();
+      return;
+    }
+
+    if (hoveredNode !== nearest) {
+      hoveredNode = nearest;
+      // Highlight
+      nodeEls.attr('stroke-width', function (d) { return d === nearest ? 2 : 0; })
+        .attr('stroke', function () { return cssVar('--color-text-strong'); });
+
+      // Gliding tooltip (Rule C)
+      var svgRect = svg.node().getBoundingClientRect();
+      var scaleX = svgRect.width / W;
+      var scaleY = svgRect.height / H;
+      var screenX = svgRect.left + nearest.x * scaleX;
+      var screenY = svgRect.top + nearest.y * scaleY;
+
+      tipLabel.textContent = GROUP_NAMES[nearest.group];
+      tipValue.textContent = 'Node ' + nearest.id + '  ·  value ' + nearest.value;
+      tip.style.left = screenX + 'px';
+      tip.style.top = screenY + 'px';
+      tip.style.opacity = '1';
+    }
+  });
+
+  overlay.on('mouseleave', hideTooltip);
+
+  function hideTooltip() {
+    hoveredNode = null;
+    nodeEls.attr('stroke-width', 0);
+    tip.style.opacity = '0';
+  }
+
+  // ════════════════════════════════════════
+  //  Mouse attractor force
+  // ════════════════════════════════════════
+  var mousePos = { x: W / 2, y: H / 2 };
+  var mouseActive = false;
+
+  window.addEventListener('pointermove', function (e) {
+    var svgRect = svg.node().getBoundingClientRect();
+    mousePos.x = ((e.clientX - svgRect.left) / svgRect.width) * W;
+    mousePos.y = ((e.clientY - svgRect.top) / svgRect.height) * H;
+    mouseActive = e.clientY < window.innerHeight * 0.95;
+  });
+
+  // Gentle pull toward cursor
+  simulation.on('tick.mouse', function () {
+    if (!mouseActive) return;
+    nodes.forEach(function (d) {
+      if (d.fx != null) return; // skip pinned
+      var dx = mousePos.x - d.x;
+      var dy = mousePos.y - d.y;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < 250) {
+        var force = (250 - dist) / 250 * 0.003;
+        d.vx += dx * force;
+        d.vy += dy * force;
+      }
+    });
+  });
+
+  // ════════════════════════════════════════
+  //  Experiment switcher
+  // ════════════════════════════════════════
+  var expBtns = document.querySelectorAll('.hero_exp-btn');
+  expBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var exp = btn.dataset.exp;
+      if (exp === currentExp) return;
+      currentExp = exp;
+      expBtns.forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+      btn.setAttribute('aria-pressed', 'true');
+      applyForces(exp);
+    });
+  });
+
+  // ════════════════════════════════════════
+  //  Theme
+  // ════════════════════════════════════════
+  function applyColors() {
+    var pal = getPalette();
+    var linkColor = document.documentElement.getAttribute('data-theme') === 'light'
+      ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)';
+    nodeEls.attr('fill', function (d) { return pal[d.group % pal.length]; });
+    linkEls.attr('stroke', linkColor);
+  }
+
+  window.addEventListener('themechange', function () {
+    applyColors();
+  });
+
+  // ════════════════════════════════════════
+  //  Resize
+  // ════════════════════════════════════════
+  window.addEventListener('resize', function () {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    svg.attr('viewBox', [0, 0, W, H].join(' '));
+    overlay.attr('width', W).attr('height', H);
+    applyForces(currentExp);
+  });
+
+})();
+</script>
+</body>
+</html>
